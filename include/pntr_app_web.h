@@ -167,6 +167,75 @@ EM_JS(void, pntr_app_web_unload_sound, (pntr_sound* sound), {
     }
 })
 
+// Audio streams schedule each update as a WebAudio buffer, played back to back on a shared AudioContext.
+
+#define PNTR_APP_LOAD_AUDIO_STREAM pntr_app_web_load_audio_stream
+EM_JS(pntr_audio_stream*, pntr_app_web_load_audio_stream, (int sampleRate, int channels), {
+    const AudioContext = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContext) {
+        return 0;
+    }
+
+    try {
+        Module.pntr_audio_context = Module.pntr_audio_context || new AudioContext();
+    }
+    catch (error) {
+        console.warn('load_audio_stream: failed to create the AudioContext', error);
+        return 0;
+    }
+    Module.pntr_audio_streams = Module.pntr_audio_streams || [];
+    Module.pntr_audio_streams.push({ sampleRate, channels, time: 0 });
+
+    // Return the length instead of length - 1, as 0 or NULL is how to depict a failed load.
+    return Module.pntr_audio_streams.length;
+})
+
+#define PNTR_APP_UPDATE_AUDIO_STREAM pntr_app_web_update_audio_stream
+EM_JS(bool, pntr_app_web_update_audio_stream, (pntr_audio_stream* stream, const int16_t* samples, int frameCount), {
+    const context = Module.pntr_audio_context;
+    const audio = Module.pntr_audio_streams[stream - 1];
+    if (!context || !audio) {
+        return false;
+    }
+
+    // The browser only starts audio after a user gesture, so keep asking until it does.
+    if (context.state === 'suspended') {
+        context.resume().catch(() => {});
+    }
+
+    // Drop the samples when playback is too far behind, rather than letting the latency grow.
+    const now = context.currentTime;
+    if (audio.time < now) {
+        audio.time = now + 0.05;
+    }
+    else if (audio.time - now > 0.25) {
+        return false;
+    }
+
+    const buffer = context.createBuffer(audio.channels, frameCount, audio.sampleRate);
+    const start = samples >> 1;
+    for (let c = 0; c < audio.channels; c++) {
+        const data = buffer.getChannelData(c);
+        for (let i = 0; i < frameCount; i++) {
+            data[i] = HEAP16[start + i * audio.channels + c] / 32768;
+        }
+    }
+
+    const source = context.createBufferSource();
+    source.buffer = buffer;
+    source.connect(context.destination);
+    source.start(audio.time);
+    audio.time += buffer.duration;
+
+    return true;
+})
+
+#define PNTR_APP_UNLOAD_AUDIO_STREAM pntr_app_web_unload_audio_stream
+EM_JS(void, pntr_app_web_unload_audio_stream, (pntr_audio_stream* stream), {
+    // Buffers that were already scheduled finish on their own.
+    Module.pntr_audio_streams[stream - 1] = null;
+})
+
 /**
  * : Initializes the canvas context.
  *

@@ -868,6 +868,77 @@ void pntr_app_sdl_set_volume(pntr_sound* sound, float volume) {
 }
 #endif
 
+/**
+ * How many seconds of audio a stream can have queued before new samples are dropped.
+ */
+#ifndef PNTR_APP_SDL_AUDIO_STREAM_MAX_QUEUED
+#define PNTR_APP_SDL_AUDIO_STREAM_MAX_QUEUED 0.25f
+#endif
+
+/**
+ * Internal structure for a raw SDL audio stream.
+ *
+ * @internal
+ */
+typedef struct pntr_audio_stream_sdl {
+    SDL_AudioStream* stream;
+    int frameSize;
+    int maxQueued;
+} pntr_audio_stream_sdl;
+
+#ifndef PNTR_APP_LOAD_AUDIO_STREAM
+#define PNTR_APP_LOAD_AUDIO_STREAM pntr_app_sdl_load_audio_stream
+pntr_audio_stream* pntr_app_sdl_load_audio_stream(int sampleRate, int channels) {
+    pntr_audio_stream_sdl* output = (pntr_audio_stream_sdl*)pntr_load_memory(sizeof(pntr_audio_stream_sdl));
+    if (output == NULL) {
+        return NULL;
+    }
+
+    // Each device stream is its own logical device, which SDL mixes alongside SDL_mixer's.
+    SDL_AudioSpec spec;
+    spec.format = SDL_AUDIO_S16;
+    spec.channels = channels;
+    spec.freq = sampleRate;
+    output->stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, NULL, NULL);
+    if (output->stream == NULL) {
+        pntr_app_log(PNTR_APP_LOG_ERROR, SDL_GetError());
+        pntr_unload_memory(output);
+        return NULL;
+    }
+
+    output->frameSize = (int)sizeof(int16_t) * channels;
+    output->maxQueued = (int)((float)(sampleRate * output->frameSize) * PNTR_APP_SDL_AUDIO_STREAM_MAX_QUEUED);
+    SDL_ResumeAudioStreamDevice(output->stream);
+
+    return (pntr_audio_stream*)output;
+}
+#endif
+
+#ifndef PNTR_APP_UPDATE_AUDIO_STREAM
+#define PNTR_APP_UPDATE_AUDIO_STREAM pntr_app_sdl_update_audio_stream
+bool pntr_app_sdl_update_audio_stream(pntr_audio_stream* stream, const int16_t* samples, int frameCount) {
+    pntr_audio_stream_sdl* audio = (pntr_audio_stream_sdl*)stream;
+
+    // Drop the samples when playback is too far behind, rather than letting the latency grow.
+    if (SDL_GetAudioStreamQueued(audio->stream) > audio->maxQueued) {
+        return false;
+    }
+
+    return SDL_PutAudioStreamData(audio->stream, samples, frameCount * audio->frameSize);
+}
+#endif
+
+#ifndef PNTR_APP_UNLOAD_AUDIO_STREAM
+#define PNTR_APP_UNLOAD_AUDIO_STREAM pntr_app_sdl_unload_audio_stream
+void pntr_app_sdl_unload_audio_stream(pntr_audio_stream* stream) {
+    pntr_audio_stream_sdl* audio = (pntr_audio_stream_sdl*)stream;
+
+    // Destroying a device stream closes its logical device too.
+    SDL_DestroyAudioStream(audio->stream);
+    pntr_unload_memory(audio);
+}
+#endif
+
 bool pntr_app_platform_update_delta_time(pntr_app* app) {
     if (app == NULL || app->platform == NULL) {
         return false;

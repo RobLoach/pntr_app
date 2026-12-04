@@ -42,6 +42,9 @@ typedef struct pntr_app_libretro_platform {
 
     // The loaded sounds, so the mixer's stop callback can find the sound it stopped.
     struct pntr_sound_libretro* sounds;
+
+    // The loaded audio streams, which the audio callback mixes in.
+    struct pntr_audio_stream_libretro* audioStreams;
 } pntr_app_libretro_platform;
 
 /**
@@ -95,6 +98,25 @@ typedef struct pntr_sound_libretro {
     bool playing;
     struct pntr_sound_libretro* next;
 } pntr_sound_libretro;
+
+/**
+ * Internal structure for a raw libretro audio stream.
+ *
+ * A ring buffer that the application writes to, and that the audio callback reads from while
+ * resampling to PNTR_APP_LIBRETRO_SAMPLES.
+ *
+ * @internal
+ */
+typedef struct pntr_audio_stream_libretro {
+    int16_t* samples;
+    uint32_t capacity; // In frames.
+    uint32_t writeCount; // Total frames written, only changed by the application.
+    uint32_t readCount; // Total frames read, only changed by the audio callback.
+    int channels;
+    float step; // Input frames per output frame.
+    float position; // Fraction of the way between the frame at readCount and the next one.
+    struct pntr_audio_stream_libretro* next;
+} pntr_audio_stream_libretro;
 
 /**
  * Retrieves the running app's list of loaded sounds.
@@ -562,6 +584,41 @@ static void check_variables(void) {
 }
 
 /**
+ * Adds the queued samples of every audio stream to the float mix, resampled with linear interpolation.
+ *
+ * @internal
+ */
+static void pntr_app_libretro_mix_audio_streams(pntr_app_libretro_platform* platform) {
+    for (pntr_audio_stream_libretro* stream = platform->audioStreams; stream != NULL; stream = stream->next) {
+        uint32_t readCount = stream->readCount;
+        uint32_t available = stream->writeCount - readCount;
+        float* out = platform->audioSamples;
+
+        // Interpolating needs the frame after the current one, so stop one short of the end.
+        for (int i = 0; i < platform->audioBufferSize && available >= 2; i++) {
+            const int16_t* a = stream->samples + (readCount % stream->capacity) * (uint32_t)stream->channels;
+            const int16_t* b = stream->samples + ((readCount + 1) % stream->capacity) * (uint32_t)stream->channels;
+            float left = ((float)a[0] + (float)(b[0] - a[0]) * stream->position) / 32768.0f;
+            float right = left;
+            if (stream->channels > 1) {
+                right = ((float)a[1] + (float)(b[1] - a[1]) * stream->position) / 32768.0f;
+            }
+            out[i * 2] += left;
+            out[i * 2 + 1] += right;
+
+            stream->position += stream->step;
+            while (stream->position >= 1.0f && available >= 2) {
+                stream->position -= 1.0f;
+                readCount++;
+                available--;
+            }
+        }
+
+        stream->readCount = readCount;
+    }
+}
+
+/**
  * libretro callback; Step the audio forwards a step.
  */
 void pntr_app_libretro_audio_cb(void) {
@@ -580,6 +637,7 @@ void pntr_app_libretro_audio_cb(void) {
 
     // Mix the audio into the audio batch.
     audio_mixer_mix(platform->audioSamples, platform->audioBufferSize, 1.0, false);
+    pntr_app_libretro_mix_audio_streams(platform);
     convert_float_to_s16(platform->audioSamples2, platform->audioSamples, platform->audioBufferSize * 2);
     audio_batch_cb(platform->audioSamples2, platform->audioBufferSize);
 }
@@ -750,6 +808,15 @@ void pntr_app_platform_close(pntr_app* app) {
 
     if (app->platform != NULL) {
         pntr_app_libretro_platform* platform = (pntr_app_libretro_platform*)app->platform;
+
+        // Clean up any audio streams the application left loaded.
+        while (platform->audioStreams != NULL) {
+            pntr_audio_stream_libretro* stream = platform->audioStreams;
+            platform->audioStreams = stream->next;
+            pntr_unload_memory(stream->samples);
+            pntr_unload_memory(stream);
+        }
+
         pntr_unload_memory(platform->audioSamples);
         pntr_unload_memory(platform->audioSamples2);
         pntr_unload_memory(platform);
@@ -1338,6 +1405,83 @@ void pntr_app_libretro_stop_sound(pntr_sound* sound) {
     audio_mixer_stop(audio->voice);
     audio->voice = NULL;
     audio->playing = false;
+}
+#endif
+
+#ifndef PNTR_APP_LOAD_AUDIO_STREAM
+#define PNTR_APP_LOAD_AUDIO_STREAM(sampleRate, channels) pntr_app_libretro_load_audio_stream(sampleRate, channels)
+pntr_audio_stream* pntr_app_libretro_load_audio_stream(int sampleRate, int channels) {
+    if (pntr_app_libretro == NULL || pntr_app_libretro->platform == NULL) {
+        // libretro needs to be initialized before usage.
+        return pntr_set_error(PNTR_ERROR_FAILED_TO_OPEN);
+    }
+
+    pntr_audio_stream_libretro* output = (pntr_audio_stream_libretro*)pntr_load_memory(sizeof(pntr_audio_stream_libretro));
+    if (output == NULL) {
+        return NULL;
+    }
+
+    // Buffer a quarter second, and drop anything beyond that to keep the latency down.
+    output->capacity = (uint32_t)(sampleRate / 4 + 2);
+    output->samples = (int16_t*)pntr_load_memory(sizeof(int16_t) * output->capacity * (uint32_t)channels);
+    if (output->samples == NULL) {
+        pntr_unload_memory(output);
+        return NULL;
+    }
+    output->writeCount = 0;
+    output->readCount = 0;
+    output->channels = channels;
+    output->step = (float)sampleRate / (float)PNTR_APP_LIBRETRO_SAMPLES;
+    output->position = 0.0f;
+
+    // Only add it once it's ready, as the audio callback may be mixing on another thread.
+    pntr_app_libretro_platform* platform = (pntr_app_libretro_platform*)pntr_app_libretro->platform;
+    output->next = platform->audioStreams;
+    platform->audioStreams = output;
+
+    return (pntr_audio_stream*)output;
+}
+#endif
+
+#ifndef PNTR_APP_UPDATE_AUDIO_STREAM
+#define PNTR_APP_UPDATE_AUDIO_STREAM(stream, samples, frameCount) pntr_app_libretro_update_audio_stream(stream, samples, frameCount)
+bool pntr_app_libretro_update_audio_stream(pntr_audio_stream* stream, const int16_t* samples, int frameCount) {
+    pntr_audio_stream_libretro* audio = (pntr_audio_stream_libretro*)stream;
+
+    // Queue what fits.
+    uint32_t space = audio->capacity - (audio->writeCount - audio->readCount);
+    uint32_t frames = (uint32_t)frameCount < space ? (uint32_t)frameCount : space;
+    uint32_t channels = (uint32_t)audio->channels;
+    for (uint32_t i = 0; i < frames; i++) {
+        int16_t* frame = audio->samples + ((audio->writeCount + i) % audio->capacity) * channels;
+        for (uint32_t c = 0; c < channels; c++) {
+            frame[c] = samples[i * channels + c];
+        }
+    }
+    audio->writeCount += frames;
+
+    return frames == (uint32_t)frameCount;
+}
+#endif
+
+#ifndef PNTR_APP_UNLOAD_AUDIO_STREAM
+#define PNTR_APP_UNLOAD_AUDIO_STREAM(stream) pntr_app_libretro_unload_audio_stream(stream)
+void pntr_app_libretro_unload_audio_stream(pntr_audio_stream* stream) {
+    pntr_audio_stream_libretro* audio = (pntr_audio_stream_libretro*)stream;
+
+    // Remove it from the loaded streams.
+    if (pntr_app_libretro != NULL && pntr_app_libretro->platform != NULL) {
+        pntr_audio_stream_libretro** link = &((pntr_app_libretro_platform*)pntr_app_libretro->platform)->audioStreams;
+        while (*link != NULL && *link != audio) {
+            link = &(*link)->next;
+        }
+        if (*link != NULL) {
+            *link = audio->next;
+        }
+    }
+
+    pntr_unload_memory(audio->samples);
+    pntr_unload_memory(audio);
 }
 #endif
 

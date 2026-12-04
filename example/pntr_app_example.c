@@ -39,6 +39,7 @@ typedef struct AppData {
     pntr_image* heroFlipped;    // The same sprite, facing left.
     pntr_sound* pop;
     pntr_sound* music;
+    pntr_audio_stream* beep;    // Raw samples, generated on the fly.
 
     // The hero, standing with its feet at (heroX, heroY).
     float heroX, heroY;
@@ -191,6 +192,7 @@ bool Init(pntr_app* app) {
     pntr_set_volume(appData->music, 0.5f);
     pntr_play_sound(appData->music, true);
     appData->musicOn = appData->music != NULL;
+    appData->beep = pntr_load_audio_stream(22050, 1);
 
     // Scatter some stars across the sky.
     for (int i = 0; i < MAX_STARS; i++) {
@@ -286,6 +288,14 @@ bool Update(pntr_app* app, pntr_image* screen) {
         else {
             pntr_stop_sound(appData->music);
         }
+    }
+    if (pntr_app_key_pressed(app, PNTR_APP_KEY_B)) {
+        // Play a generated square wave beep through the audio stream.
+        int16_t beep[2205];
+        for (int i = 0; i < 2205; i++) {
+            beep[i] = (int16_t)(((i / 25) % 2) ? 3000 : -3000);
+        }
+        pntr_update_audio_stream(appData->beep, beep, 2205);
     }
     if (pntr_app_key_pressed(app, PNTR_APP_KEY_C)) {
         char message[64];
@@ -404,6 +414,9 @@ bool Update(pntr_app* app, pntr_image* screen) {
         if (keyboard && pntr_app_has_feature(app, PNTR_APP_FEATURE_SOUND)) {
             lines[count++] = "M: music";
         }
+        if (keyboard && pntr_app_has_feature(app, PNTR_APP_FEATURE_AUDIO_STREAM)) {
+            lines[count++] = "B: beep";
+        }
         if (keyboard && pntr_app_has_feature(app, PNTR_APP_FEATURE_CLIPBOARD)) {
             lines[count++] = "C/V: copy/paste";
         }
@@ -457,6 +470,7 @@ void Close(pntr_app* app) {
     pntr_unload_font(appData->font);
     pntr_unload_sound(appData->pop);
     pntr_unload_sound(appData->music);
+    pntr_unload_audio_stream(appData->beep);
     pntr_unload_memory(appData);
 }
 
