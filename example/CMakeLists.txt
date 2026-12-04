@@ -74,6 +74,12 @@ if (PNTR_APP_BUILD_EXAMPLE_RAYLIB)
     )
     target_compile_definitions(pntr_app_example_raylib PUBLIC PNTR_APP_RAYLIB)
 
+    # GIF recording, using the msf_gif.h that raylib ships with its examples
+    if (PNTR_APP_RAYLIB_GIF_RECORDING)
+        target_compile_definitions(pntr_app_example_raylib PUBLIC PNTR_APP_RAYLIB_GIF_RECORDING)
+        target_include_directories(pntr_app_example_raylib SYSTEM PRIVATE "${raylib_SOURCE_DIR}/examples/core")
+    endif()
+
     # Platform Updates
     if (EMSCRIPTEN)
         set_target_properties(pntr_app_example_raylib PROPERTIES OUTPUT_NAME "index")

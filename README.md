@@ -155,6 +155,13 @@ cmake -B build -DPNTR_APP_BUILD_EXAMPLE_SDL=false -DPNTR_APP_BUILD_EXAMPLE_RAYLI
 cmake --build build
 ```
 
+To record GIFs of the raylib example, enable `PNTR_APP_RAYLIB_GIF_RECORDING`, then press `Ctrl+F12` to start and stop. It records the pntr screen at its native size to `screenrec000.gif` in the working directory, at up to 50 FPS since GIF delays are in centiseconds. In your own app, define `PNTR_APP_RAYLIB_GIF_RECORDING` and put raylib's [msf_gif.h](https://github.com/raysan5/raylib/blob/master/examples/core/msf_gif.h) on the include path.
+
+``` bash
+cmake -B build -DPNTR_APP_RAYLIB_GIF_RECORDING=ON
+cmake --build build
+```
+
 ### ESP32
 
 Build for an ESP32 with an SPI display using [PlatformIO](https://platformio.org/). The

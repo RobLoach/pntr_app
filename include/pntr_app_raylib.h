@@ -389,6 +389,78 @@ bool pntr_app_platform_events(pntr_app* app) {
     return true;
 }
 
+#ifdef PNTR_APP_RAYLIB_GIF_RECORDING
+// raylib 6 removed its built-in GIF recording, so record the pntr screen with msf_gif instead.
+#ifndef PNTR_APP_RAYLIB_GIF_RECORDING_H
+#define PNTR_APP_RAYLIB_GIF_RECORDING_H "msf_gif.h"
+#endif
+#define MSF_GIF_IMPL
+#include PNTR_APP_RAYLIB_GIF_RECORDING_H
+
+static MsfGifState pntr_app_raylib_gif = {0};
+static bool pntr_app_raylib_gif_recording = false;
+static float pntr_app_raylib_gif_time = 0.0f; // Centiseconds not yet written to the GIF
+static int pntr_app_raylib_gif_frame = 0;
+static int pntr_app_raylib_gif_count = 0;
+
+void pntr_app_raylib_gif_stop(void) {
+    if (!pntr_app_raylib_gif_recording) {
+        return;
+    }
+
+    pntr_app_raylib_gif_recording = false;
+    MsfGifResult result = msf_gif_end(&pntr_app_raylib_gif);
+    if (result.data != NULL) {
+        const char* fileName = TextFormat("screenrec%03i.gif", pntr_app_raylib_gif_count++);
+        SaveFileData(fileName, result.data, (int)result.dataSize);
+        TraceLog(LOG_INFO, "pntr: Saved GIF recording to %s", fileName);
+    }
+    msf_gif_free(result);
+}
+
+/**
+ * Ctrl+F12 starts and stops recording the pntr screen, at its native size, to a GIF.
+ */
+void pntr_app_raylib_gif_update(pntr_app* app) {
+    pntr_app_raylib_gif_time += GetFrameTime() * 100.0f;
+
+    if ((IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL)) && IsKeyPressed(KEY_F12)) {
+        if (pntr_app_raylib_gif_recording) {
+            pntr_app_raylib_gif_stop();
+        }
+        else if (msf_gif_begin(&pntr_app_raylib_gif, app->screen->width, app->screen->height)) {
+            pntr_app_raylib_gif_recording = true;
+            pntr_app_raylib_gif_time = 0.0f;
+            pntr_app_raylib_gif_frame = 0;
+            TraceLog(LOG_INFO, "pntr: Started GIF recording");
+        }
+    }
+
+    if (!pntr_app_raylib_gif_recording) {
+        return;
+    }
+
+    // A GIF can't change size part way through.
+    if (app->screen->width != pntr_app_raylib_gif.width || app->screen->height != pntr_app_raylib_gif.height) {
+        pntr_app_raylib_gif_stop();
+        return;
+    }
+
+    // GIF delays are whole centiseconds, and browsers slow down anything under 2, so capture at most 50
+    // frames a second. Skipping frames evenly keeps motion smooth, and carrying the leftover time keeps
+    // the speed right: 60 FPS records every other frame with delays of 3, 3, 4.
+    int stride = (app->fps > 50) ? (app->fps + 49) / 50 : 1;
+    if (++pntr_app_raylib_gif_frame < stride || pntr_app_raylib_gif_time < 2.0f) {
+        return;
+    }
+
+    int delay = (int)pntr_app_raylib_gif_time;
+    pntr_app_raylib_gif_time -= (float)delay;
+    pntr_app_raylib_gif_frame = 0;
+    msf_gif_frame(&pntr_app_raylib_gif, (uint8_t*)app->screen->data, delay, 16, app->screen->pitch);
+}
+#endif
+
 /**
  * Pushes the given image to the screen.
  */
@@ -411,6 +483,10 @@ bool pntr_app_platform_render(pntr_app* app) {
     else {
         UpdateTexture(platform->screenTexture, screen->data);
     }
+
+#ifdef PNTR_APP_RAYLIB_GIF_RECORDING
+    pntr_app_raylib_gif_update(app);
+#endif
 
     BeginDrawing();
     {
@@ -480,6 +556,10 @@ void pntr_app_platform_close(pntr_app* app) {
     if (app == NULL) {
         return;
     }
+
+#ifdef PNTR_APP_RAYLIB_GIF_RECORDING
+    pntr_app_raylib_gif_stop();
+#endif
 
     if (app->platform != NULL) {
         pntr_app_raylib_platform* platform = (pntr_app_raylib_platform*)app->platform;
