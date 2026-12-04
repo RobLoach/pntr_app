@@ -268,22 +268,25 @@ SDL_AppResult SDL_AppIterate(void *appstate) {
     pntr_app* app = appstate;
 
     // Update callback
-    if (pntr_app_platform_update_delta_time(app) && app->update != NULL) {
-        pntr_app_update_fps(app);
-        if (!app->update(app, app->screen)) {
-            return SDL_APP_SUCCESS;
+    if (pntr_app_platform_update_delta_time(app)) {
+        if (app->update != NULL) {
+            pntr_app_update_fps(app);
+            if (!app->update(app, app->screen)) {
+                return SDL_APP_SUCCESS;
+            }
         }
+
+        // Roll the input state over for the next frame. SDL_AppEvent() delivers events before
+        // SDL_AppIterate(), so this has to happen after update() has had a chance to see them,
+        // rather than before the events like the other platforms do. It also has to stay inside
+        // the delta time check, so the iterations that skip update() don't discard an edge.
+        pntr_app_pre_events(app);
     }
 
     // Render
     if (!pntr_app_platform_render(app)) {
         return SDL_APP_SUCCESS;
     }
-
-    // Roll the input state over for the next frame. SDL_AppEvent() delivers events before
-    // SDL_AppIterate(), so this has to happen after update() has had a chance to see them,
-    // rather than before the events like the other platforms do.
-    pntr_app_pre_events(app);
 
     return SDL_APP_CONTINUE;
 }
