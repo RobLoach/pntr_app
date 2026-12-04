@@ -81,4 +81,6 @@ and `example/CMakeLists.txt`.
 ## Pull requests
 
 Keep the change focused and say what platforms you built and tested it on. Changes to the core
-need a sanity check on more than one backend, since the CLI build is the only one CI covers.
+need a sanity check on more than one backend, since CI only builds and runs the test suite
+(`.github/workflows/pntr_app.yml`) and builds the web example with Emscripten
+(`.github/workflows/web.yml`). None of the desktop, libretro or ESP32 backends are built there.

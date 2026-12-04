@@ -9,6 +9,7 @@
 *
 *   CONFIGURATION:
 *       PNTR_APP_CLI
+*       PNTR_APP_ESP32
 *       PNTR_APP_SDL
 *       PNTR_APP_LIBRETRO
 *       PNTR_APP_RAYLIB

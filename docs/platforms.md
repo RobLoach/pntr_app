@@ -16,8 +16,8 @@ nested guards:
 
 1. `#ifdef PNTR_APP_<PLATFORM>` so the file compiles to nothing unless selected.
 2. `#ifndef PNTR_APP_<PLATFORM>_H__` for the declarations, which are included twice: once by the
-   header-only pass in `include/pntr_app.h:833-839`, and once by the implementation pass at
-   `include/pntr_app.h:911-916`.
+   header-only pass in `include/pntr_app.h:943-951`, and once by the implementation pass at
+   `include/pntr_app.h:1022-1028`.
 3. `#if defined(PNTR_APP_IMPLEMENTATION) && !defined(PNTR_APP_HEADER_ONLY)` plus a
    `PNTR_APP_<PLATFORM>_IMPLEMENTATION_ONCE` guard for the function bodies.
 
@@ -27,7 +27,7 @@ pass. Anything that needs the platform SDK goes in the implementation block.
 
 ## The six required functions
 
-These are declared in `include/pntr_app.h:756-812` and are the entire surface the core calls.
+These are declared in `include/pntr_app.h:837-893` and are the entire surface the core calls.
 A backend defines all six, with these exact signatures.
 
 ### `bool pntr_app_platform_init(pntr_app* app)`
@@ -57,7 +57,7 @@ call `PNTR_APP_CLOSE_AUDIO` and `pntr_app_platform_close()` for you.)
 ### `bool pntr_app_platform_events(pntr_app* app)`
 
 Called once per frame, immediately after `pntr_app_pre_events()` and before `update()`
-(`include/pntr_app.h:1031`).
+(`include/pntr_app.h:1154-1155`).
 
 Must drain the platform's input queue, translate each input into a `pntr_app_event` and hand it to
 `pntr_app_process_event()`. See [Pushing input](#pushing-input).
@@ -77,7 +77,7 @@ define it, because their own loops (`retro_run()` in `include/pntr_app_libretro.
 
 Called once per frame after `update()`. Must push `app->screen` to the display. The screen is a
 `pntr_image`; use `app->screen->data`, `->width`, `->height` and `->pitch`. The pixel order is
-chosen for you in `include/pntr_app_platform.h:39-53` — SDL and libretro get
+chosen for you in `include/pntr_app_platform.h:43-58` — SDL and libretro get
 `PNTR_PIXELFORMAT_ARGB`, everything else gets `PNTR_PIXELFORMAT_RGBA`. Add the new platform to
 that block if it needs ARGB.
 
@@ -112,7 +112,7 @@ Do not update the FPS counter here. The loop calls `pntr_app_update_fps()` itsel
 
 ### `bool pntr_app_platform_set_size(pntr_app* app, int width, int height)`
 
-Called from `pntr_app_set_size()` (`include/pntr_app.h:1599`) *after* the new backbuffer has been
+Called from `pntr_app_set_size()` (`include/pntr_app.h:1709`) *after* the new backbuffer has been
 created but *before* it is swapped in. `app->screen` is still the old buffer at this point.
 
 Must resize the window, texture or render target to accept a `width` x `height` pixel buffer, and
@@ -137,7 +137,7 @@ but six have no hook to infer from and must be declared in the backend's declara
 | `PNTR_APP_HAS_CHEAT` | `PNTR_APP_FEATURE_CHEAT` |
 
 They are bare `#define`s with no value, declared at the top of the declaration block with a
-comment listing what the platform does *not* support — see `include/pntr_app_cli.h:5-9`.
+comment listing what the platform does *not* support — see `include/pntr_app_cli.h:5-8`.
 
 The rest are derived by `pntr_app_has_feature()` in `include/pntr_app.h`, so defining the hook is
 all that is needed: `PNTR_APP_FEATURE_SOUND` from `PNTR_APP_PLAY_SOUND`,
@@ -241,9 +241,9 @@ forever, so the SDL backend keeps its own slot table and translates with
 forever.
 
 It must run exactly once per frame. If the backend uses the core's `main()` the core already
-handles it (`include/pntr_app.h:1031`). A backend with its own loop calls it itself:
+handles it (`include/pntr_app.h:1154`). A backend with its own loop calls it itself:
 
-- libretro, at the top of `retro_run()` before `_events()` (`include/pntr_app_libretro.h:751`).
+- libretro, at the top of `retro_run()` before `_events()` (`include/pntr_app_libretro.h:770`).
 - ESP32, at the top of `pntr_app_esp32_loop()` (`include/pntr_app_esp32.h:1185`).
 - SDL, at the **end** of `SDL_AppIterate()` (`include/pntr_app_sdl.h:286`). SDL3 delivers events
   through `SDL_AppEvent()` *before* `SDL_AppIterate()` runs, so rolling the state over at the top
@@ -254,7 +254,7 @@ handles it (`include/pntr_app.h:1031`). A backend with its own loop calls it its
 
 The core decides which kind of movement you reported by looking at the delta fields, in the
 `PNTR_APP_EVENTTYPE_MOUSE_MOVE` case of `pntr_app_process_event()`
-(`include/pntr_app.h:1315`). This is the only signal; there is no separate event type.
+(`include/pntr_app.h:1442`). This is the only signal; there is no separate event type.
 
 - **Absolute position.** Leave `mouseDeltaX` and `mouseDeltaY` at zero and set `mouseX`/`mouseY`
   to the position in *screen buffer* pixels. The core derives the delta as
