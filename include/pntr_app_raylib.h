@@ -100,6 +100,11 @@ Image pntr_app_raylib_image(pntr_image* image);
             return NULL;
         }
 
+        // raylib may load images as RGB, grayscale, etc, so ensure it is RGBA.
+        if (image.format != PIXELFORMAT_UNCOMPRESSED_R8G8B8A8) {
+            ImageFormat(&image, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+        }
+
         pntr_image* output = pntr_image_from_pixelformat(image.data, image.width, image.height, PNTR_PIXELFORMAT_RGBA8888);
         UnloadImage(image);
         return output;
