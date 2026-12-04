@@ -40,8 +40,8 @@ Must:
 - Allocate the backend's private state with `pntr_load_memory()`, zero it, and store it in
   `app->platform`. The core never touches that pointer; only `pntr_app_platform_close()` frees it.
 - Create the window or output device at whatever size the platform wants. `app->width` and
-  `app->height` are the *pixel buffer* size, not the window size; the SDL backend opens a window
-  at double that and scales.
+  `app->height` are the *pixel buffer* size, not the window size; the SDL, raylib and RGFW
+  backends open a resizable window at double that and scale.
 - Open any input devices, e.g. gamepads.
 - Seed the random number generator with something platform specific, via
   `pntr_app_random_set_seed(app, seed)`. The core has already seeded it with 0, which asks the
@@ -303,7 +303,9 @@ pntr_app_unproject_mouse(app->screen->width, app->screen->height,
 bars top and bottom or left and right. `pntr_app_unproject_mouse()` converts a window position
 back onto the screen, clamping positions that land on a letterbox bar to the nearest edge. The
 SDL backend uses both (`pntr_app_platform_get_destination()` and
-`pntr_app_platform_fix_mouse_coordinates()`).
+`pntr_app_platform_fix_mouse_coordinates()`), as do raylib and RGFW. RGFW has no GPU renderer, so it
+scales the screen into a window-sized `RGFW_surface` with a nearest-neighbour blit, rebuilt when
+the window or the screen changes size.
 
 ## Backend skeleton
 
