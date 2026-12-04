@@ -338,8 +338,36 @@ bool Init(pntr_app* app) {
         e.mouseWheelX = 1;
         pntr_app_process_event(app, &e);
         ASSERT(pntr_app_mouse_wheel(app) == 0);
+        ASSERT(pntr_app_mouse_wheel_x(app) == 1);
 
         pntr_app_pre_events(app);
+        ASSERT(pntr_app_mouse_wheel_x(app) == 0);
+
+        // A horizontal scroll doesn't wipe a vertical scroll in the same frame.
+        e.mouseWheel = 1;
+        e.mouseWheelX = 0;
+        pntr_app_process_event(app, &e);
+        e.mouseWheel = 0;
+        e.mouseWheelX = -1;
+        pntr_app_process_event(app, &e);
+        ASSERT(pntr_app_mouse_wheel(app) == 1);
+        ASSERT(pntr_app_mouse_wheel_x(app) == -1);
+
+        // Both reset after the frame.
+        pntr_app_pre_events(app);
+        ASSERT(pntr_app_mouse_wheel(app) == 0);
+        ASSERT(pntr_app_mouse_wheel_x(app) == 0);
+
+        // Multiple scrolls in the same frame accumulate.
+        e.mouseWheel = 1;
+        e.mouseWheelX = 0;
+        pntr_app_process_event(app, &e);
+        pntr_app_process_event(app, &e);
+        ASSERT(pntr_app_mouse_wheel(app) == 2);
+        ASSERT(pntr_app_mouse_wheel_x(app) == 0);
+
+        pntr_app_pre_events(app);
+        ASSERT(pntr_app_mouse_wheel(app) == 0);
     }
 
     // pntr_app_mouse_button_pressed(), pntr_app_mouse_button_down(), pntr_app_mouse_button_released(), pntr_app_mouse_button_up()

@@ -452,6 +452,7 @@ struct pntr_app {
     float mouseDeltaX;
     float mouseDeltaY;
     int mouseWheel;
+    int mouseWheelX;
     bool mouseWheelChanged;
     bool mouseChanged;
     bool mouseButtonsDown[PNTR_APP_MOUSE_BUTTON_LAST];
@@ -664,6 +665,7 @@ PNTR_APP_API float pntr_app_mouse_y(pntr_app* app);
 PNTR_APP_API float pntr_app_mouse_delta_x(pntr_app* app);
 PNTR_APP_API float pntr_app_mouse_delta_y(pntr_app* app);
 PNTR_APP_API int pntr_app_mouse_wheel(pntr_app* app);
+PNTR_APP_API int pntr_app_mouse_wheel_x(pntr_app* app);
 PNTR_APP_API bool pntr_app_mouse_button_pressed(pntr_app* app, pntr_app_mouse_button button);
 PNTR_APP_API bool pntr_app_mouse_button_down(pntr_app* app, pntr_app_mouse_button button);
 PNTR_APP_API bool pntr_app_mouse_button_released(pntr_app* app, pntr_app_mouse_button button);
@@ -1477,7 +1479,8 @@ PNTR_APP_API void pntr_app_process_event(pntr_app* app, pntr_app_event* event) {
             }
             break;
         case PNTR_APP_EVENTTYPE_MOUSE_WHEEL:
-            app->mouseWheel = event->mouseWheel;
+            app->mouseWheel += event->mouseWheel;
+            app->mouseWheelX += event->mouseWheelX;
             app->mouseWheelChanged = true;
             event->mouseX = app->mouseX;
             event->mouseY = app->mouseY;
@@ -1519,6 +1522,7 @@ PNTR_APP_API void pntr_app_pre_events(pntr_app* app) {
 
     if (app->mouseWheelChanged) {
         app->mouseWheel = 0;
+        app->mouseWheelX = 0;
         app->mouseWheelChanged = false;
     }
 
@@ -1667,6 +1671,10 @@ PNTR_APP_API float pntr_app_mouse_delta_y(pntr_app* app) {
 
 PNTR_APP_API int pntr_app_mouse_wheel(pntr_app* app) {
     return app->mouseWheel;
+}
+
+PNTR_APP_API int pntr_app_mouse_wheel_x(pntr_app* app) {
+    return app->mouseWheelX;
 }
 
 PNTR_APP_API bool pntr_app_mouse_button_pressed(pntr_app* app, pntr_app_mouse_button button) {

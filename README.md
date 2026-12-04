@@ -108,6 +108,7 @@ bool pntr_app_mouse_button_down(pntr_app* app, pntr_app_mouse_button button);
 bool pntr_app_mouse_button_released(pntr_app* app, pntr_app_mouse_button button);
 bool pntr_app_mouse_button_up(pntr_app* app, pntr_app_mouse_button button);
 int pntr_app_mouse_wheel(pntr_app* app);
+int pntr_app_mouse_wheel_x(pntr_app* app);
 bool pntr_app_show_mouse(pntr_app* app, bool toggle);
 
 // Utility

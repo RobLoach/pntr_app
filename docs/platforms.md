@@ -16,8 +16,8 @@ nested guards:
 
 1. `#ifdef PNTR_APP_<PLATFORM>` so the file compiles to nothing unless selected.
 2. `#ifndef PNTR_APP_<PLATFORM>_H__` for the declarations, which are included twice: once by the
-   header-only pass in `include/pntr_app.h:943-951`, and once by the implementation pass at
-   `include/pntr_app.h:1022-1028`.
+   header-only pass in `include/pntr_app.h:945-953`, and once by the implementation pass at
+   `include/pntr_app.h:1024-1030`.
 3. `#if defined(PNTR_APP_IMPLEMENTATION) && !defined(PNTR_APP_HEADER_ONLY)` plus a
    `PNTR_APP_<PLATFORM>_IMPLEMENTATION_ONCE` guard for the function bodies.
 
@@ -27,7 +27,7 @@ pass. Anything that needs the platform SDK goes in the implementation block.
 
 ## The six required functions
 
-These are declared in `include/pntr_app.h:837-893` and are the entire surface the core calls.
+These are declared in `include/pntr_app.h:839-895` and are the entire surface the core calls.
 A backend defines all six, with these exact signatures.
 
 ### `bool pntr_app_platform_init(pntr_app* app)`
@@ -57,7 +57,7 @@ call `PNTR_APP_CLOSE_AUDIO` and `pntr_app_platform_close()` for you.)
 ### `bool pntr_app_platform_events(pntr_app* app)`
 
 Called once per frame, immediately after `pntr_app_pre_events()` and before `update()`
-(`include/pntr_app.h:1154-1155`).
+(`include/pntr_app.h:1156-1157`).
 
 Must drain the platform's input queue, translate each input into a `pntr_app_event` and hand it to
 `pntr_app_process_event()`. See [Pushing input](#pushing-input).
@@ -112,7 +112,7 @@ Do not update the FPS counter here. The loop calls `pntr_app_update_fps()` itsel
 
 ### `bool pntr_app_platform_set_size(pntr_app* app, int width, int height)`
 
-Called from `pntr_app_set_size()` (`include/pntr_app.h:1709`) *after* the new backbuffer has been
+Called from `pntr_app_set_size()` (`include/pntr_app.h:1717`) *after* the new backbuffer has been
 created but *before* it is swapped in. `app->screen` is still the old buffer at this point.
 
 Must resize the window, texture or render target to accept a `width` x `height` pixel buffer, and
@@ -241,7 +241,7 @@ forever, so the SDL backend keeps its own slot table and translates with
 forever.
 
 It must run exactly once per frame. If the backend uses the core's `main()` the core already
-handles it (`include/pntr_app.h:1154`). A backend with its own loop calls it itself:
+handles it (`include/pntr_app.h:1156`). A backend with its own loop calls it itself:
 
 - libretro, at the top of `retro_run()` before `_events()` (`include/pntr_app_libretro.h:770`).
 - ESP32, at the top of `pntr_app_esp32_loop()` (`include/pntr_app_esp32.h:1185`).
@@ -254,7 +254,7 @@ handles it (`include/pntr_app.h:1154`). A backend with its own loop calls it its
 
 The core decides which kind of movement you reported by looking at the delta fields, in the
 `PNTR_APP_EVENTTYPE_MOUSE_MOVE` case of `pntr_app_process_event()`
-(`include/pntr_app.h:1442`). This is the only signal; there is no separate event type.
+(`include/pntr_app.h:1444`). This is the only signal; there is no separate event type.
 
 - **Absolute position.** Leave `mouseDeltaX` and `mouseDeltaY` at zero and set `mouseX`/`mouseY`
   to the position in *screen buffer* pixels. The core derives the delta as
@@ -276,9 +276,11 @@ Both styles are in use, chosen by whether the cursor is captured:
 - libretro reports absolute for `RETRO_DEVICE_POINTER` and relative for `RETRO_DEVICE_MOUSE`.
 - Web, CLI and ESP32 only ever report absolute positions.
 
-For `PNTR_APP_EVENTTYPE_MOUSE_WHEEL`, set `mouseWheel` to `1` for up and `-1` for down; the core
-fills in `mouseX`/`mouseY` from its own state. Same for the mouse button events — do not bother
-setting a position on those.
+For `PNTR_APP_EVENTTYPE_MOUSE_WHEEL`, set `mouseWheel` to `1` for up and `-1` for down, and
+`mouseWheelX` to `1` for right and `-1` for left. The core sums every wheel event in a frame, so
+`pntr_app_mouse_wheel()` and `pntr_app_mouse_wheel_x()` may exceed `1`. The core also fills in
+`mouseX`/`mouseY` from its own state. Same for the mouse button events — do not bother setting a
+position on those.
 
 ### Scaling and letterboxing
 
