@@ -7,7 +7,7 @@
  * controls in the on-screen help.
  *
  * Shows off: keyboard, mouse/touch (buttons, wheel and delta), gamepads, sound and music,
- * volume, the random number generator, delta time and FPS, window title and icon, the cursor,
+ * volume, the random number generator, delta time and FPS, window title and icon,
  * the clipboard, drag and dropped files, command line file arguments, pntr_app_letterbox(),
  * save/load state, and the reset and cheat events.
  */
@@ -198,9 +198,6 @@ bool Init(pntr_app* app) {
         appData->stars[i].y = pntr_app_random(app, 0, pntr_app_height(app) - 30);
     }
 
-    // We draw our own cursor, so hide the system one where we can.
-    pntr_app_show_mouse(app, false);
-
     // libretro asks for the state size up front, so tell it how small our state is.
     pntr_app_set_save_size(app, sizeof(SaveData));
 
@@ -355,7 +352,7 @@ bool Update(pntr_app* app, pntr_image* screen) {
         }
     }
 
-    // A custom cursor, which also shows the burst size.
+    // A ring around the mouse that shows the burst size.
     if (pntr_app_has_feature(app, PNTR_APP_FEATURE_MOUSE)) {
         int radius = 2 + appData->burstSize / 12;
         pntr_draw_circle(screen, (int)mouseX, (int)mouseY, radius, PNTR_WHITE);
