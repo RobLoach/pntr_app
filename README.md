@@ -7,6 +7,7 @@ Build [pntr](https://github.com/robloach/pntr) applications with the same code f
 - Compile for a number of platforms...
     - [raylib](https://www.raylib.com/)
     - [SDL 3](https://www.libsdl.org/)
+    - [RGFW](https://github.com/ColleagueRiley/RGFW)
     - Web with [Emscripten](https://emscripten.org/)
     - [libretro](https://www.libretro.com/) and RetroArch
     - Command Line Interfaces with [termbox2](https://github.com/termbox/termbox2)
@@ -60,6 +61,7 @@ When compiling, define one of the following to determine which platform you are 
 ```
 PNTR_APP_SDL
 PNTR_APP_RAYLIB
+PNTR_APP_RGFW
 PNTR_APP_LIBRETRO
 PNTR_APP_CLI
 PNTR_APP_WEB
@@ -133,17 +135,19 @@ There are a few platforms supported by pntr_app, which have their own build meth
 
 ### Desktop
 
-To build the raylib and SDL applications, use [CMake](https://cmake.org/). Depends on either [raylib](https://www.raylib.com/), or [SDL](https://www.libsdl.org/) along with [SDL_mixer](https://github.com/libsdl-org/SDL_mixer)...
+To build the raylib, SDL and RGFW applications, use [CMake](https://cmake.org/). Depends on either [raylib](https://www.raylib.com/), [SDL](https://www.libsdl.org/) along with [SDL_mixer](https://github.com/libsdl-org/SDL_mixer), or [RGFW](https://github.com/ColleagueRiley/RGFW)...
 
 ``` bash
 cmake -B build
 cmake --build build
 ```
 
+The RGFW example fetches RGFW automatically. On Linux, it needs the X11 and Xrandr development packages, like `libx11-dev` and `libxrandr-dev`.
+
 You can disable building some examples by using...
 
 ``` bash
-cmake -B build -DPNTR_APP_BUILD_EXAMPLE_SDL=false -DPNTR_APP_BUILD_EXAMPLE_RAYLIB=false
+cmake -B build -DPNTR_APP_BUILD_EXAMPLE_SDL=false -DPNTR_APP_BUILD_EXAMPLE_RAYLIB=false -DPNTR_APP_BUILD_EXAMPLE_RGFW=false
 cmake --build build
 ```
 

@@ -517,53 +517,55 @@ bool pntr_app_platform_set_size(pntr_app* app, int width, int height) {
 Derived from the current headers. "yes" means the backend implements it; a blank means it does
 not.
 
-| | CLI | SDL | raylib | Web | libretro | ESP32 |
-| --- | --- | --- | --- | --- | --- | --- |
-| `pntr_app_platform_init` | yes | yes | yes | yes | yes | yes |
-| `pntr_app_platform_events` | yes | callbacks | yes | yes | yes | yes |
-| `pntr_app_platform_render` | yes | yes | yes | yes | yes | yes |
-| `pntr_app_platform_close` | yes | yes | yes | yes | yes | yes |
-| `pntr_app_platform_update_delta_time` | yes | yes | yes | yes | yes | yes |
-| `pntr_app_platform_set_size` | yes | yes | yes | yes | yes | yes |
-| `PNTR_APP_NO_ENTRY` | | yes | | | yes | yes |
-| `PNTR_APP_HAS_KEYBOARD` | yes | yes | yes | yes | yes | |
-| `PNTR_APP_HAS_MOUSE` | yes | yes | yes | yes | yes | yes (touch) |
-| `PNTR_APP_HAS_GAMEPAD` | | yes | yes | yes | yes | |
-| `PNTR_APP_HAS_FILE_DROPPED` | | yes | yes | yes | | |
-| `PNTR_APP_HAS_SAVE_LOAD` | | yes | yes | yes | yes | |
-| `PNTR_APP_HAS_CHEAT` | | | | | yes | |
-| Mouse wheel | yes | yes | yes | yes | yes | |
-| Relative mouse movement | | yes | yes | | yes | |
-| Save / load trigger | | F5 / F9 | F5 / F9 | JavaScript | `retro_serialize` | |
-| `PNTR_APP_LOG` | yes | yes | yes | yes | yes | yes |
-| `PNTR_APP_SHOW_MOUSE` | | yes | yes | yes | yes | |
-| `PNTR_APP_SET_TITLE` | | yes | yes | yes | | |
-| `PNTR_APP_SET_ICON` | | yes | yes | yes | | |
-| `PNTR_APP_SET_CLIPBOARD` | | yes | yes | yes | | |
-| `PNTR_APP_CLIPBOARD` | | yes | yes | yes | | |
-| `PNTR_APP_INIT_AUDIO` | | yes | | | yes | |
-| `PNTR_APP_CLOSE_AUDIO` | | yes | | | yes | |
-| `PNTR_APP_LOAD_SOUND_FROM_MEMORY` | | yes | yes | yes | yes | |
-| `PNTR_APP_UNLOAD_SOUND` | | yes | yes | yes | yes | |
-| `PNTR_APP_PLAY_SOUND` | | yes | yes | yes | yes | |
-| `PNTR_APP_STOP_SOUND` | | yes | yes | yes | yes | |
-| `PNTR_APP_SET_VOLUME` | | yes | yes | yes | yes | |
-| `PNTR_APP_SOUND_PLAYING` | | yes | yes | yes | yes | |
-| `PNTR_LOAD_FILE` | | yes | yes | | yes | SD only |
-| `PNTR_SAVE_FILE` | | yes | yes | | yes | SD only |
+| | CLI | SDL | raylib | RGFW | Web | libretro | ESP32 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `pntr_app_platform_init` | yes | yes | yes | yes | yes | yes | yes |
+| `pntr_app_platform_events` | yes | callbacks | yes | yes | yes | yes | yes |
+| `pntr_app_platform_render` | yes | yes | yes | yes | yes | yes | yes |
+| `pntr_app_platform_close` | yes | yes | yes | yes | yes | yes | yes |
+| `pntr_app_platform_update_delta_time` | yes | yes | yes | yes | yes | yes | yes |
+| `pntr_app_platform_set_size` | yes | yes | yes | yes | yes | yes | yes |
+| `PNTR_APP_NO_ENTRY` | | yes | | | | yes | yes |
+| `PNTR_APP_HAS_KEYBOARD` | yes | yes | yes | yes | yes | yes | |
+| `PNTR_APP_HAS_MOUSE` | yes | yes | yes | yes | yes | yes | yes (touch) |
+| `PNTR_APP_HAS_GAMEPAD` | | yes | yes | | yes | yes | |
+| `PNTR_APP_HAS_FILE_DROPPED` | | yes | yes | yes | yes | | |
+| `PNTR_APP_HAS_SAVE_LOAD` | | yes | yes | yes | yes | yes | |
+| `PNTR_APP_HAS_CHEAT` | | | | | | yes | |
+| Mouse wheel | yes | yes | yes | yes | yes | yes | |
+| Relative mouse movement | | yes | yes | | | yes | |
+| Save / load trigger | | F5 / F9 | F5 / F9 | F5 / F9 | JavaScript | `retro_serialize` | |
+| `PNTR_APP_LOG` | yes | yes | yes | | yes | yes | yes |
+| `PNTR_APP_SHOW_MOUSE` | | yes | yes | | yes | yes | |
+| `PNTR_APP_SET_TITLE` | | yes | yes | yes | yes | | |
+| `PNTR_APP_SET_ICON` | | yes | yes | yes | yes | | |
+| `PNTR_APP_SET_CLIPBOARD` | | yes | yes | | yes | | |
+| `PNTR_APP_CLIPBOARD` | | yes | yes | | yes | | |
+| `PNTR_APP_INIT_AUDIO` | | yes | | | | yes | |
+| `PNTR_APP_CLOSE_AUDIO` | | yes | | | | yes | |
+| `PNTR_APP_LOAD_SOUND_FROM_MEMORY` | | yes | yes | | yes | yes | |
+| `PNTR_APP_UNLOAD_SOUND` | | yes | yes | | yes | yes | |
+| `PNTR_APP_PLAY_SOUND` | | yes | yes | | yes | yes | |
+| `PNTR_APP_STOP_SOUND` | | yes | yes | | yes | yes | |
+| `PNTR_APP_SET_VOLUME` | | yes | yes | | yes | yes | |
+| `PNTR_APP_SOUND_PLAYING` | | yes | yes | | yes | yes | |
+| `PNTR_LOAD_FILE` | | yes | yes | | | yes | SD only |
+| `PNTR_SAVE_FILE` | | yes | yes | | | yes | SD only |
 
 Known gaps, so a new backend knows what it is allowed to leave out:
 
-- **CLI and ESP32 define no sound hooks at all.** Every sound call is a silent no-op there and
+- **CLI, RGFW and ESP32 define no sound hooks at all.** Every sound call is a silent no-op there and
   `pntr_load_sound()` returns `NULL`.
 - **Cheats and reset are libretro-only.** `PNTR_APP_EVENTTYPE_CHEAT`,
   `PNTR_APP_EVENTTYPE_CHEAT_RESET` and `PNTR_APP_EVENTTYPE_RESET` are pushed from
   `include/pntr_app_libretro.h` and nowhere else.
-- **File drop is SDL, raylib and web only.**
+- **File drop is SDL, raylib, RGFW and web only.**
 - **raylib and web have no `PNTR_APP_INIT_AUDIO`/`PNTR_APP_CLOSE_AUDIO`.** raylib calls
   `InitAudioDevice()` and `CloseAudioDevice()` inside its own init and close; the web backend has
   nothing to start.
 - **ESP32 has no keyboard or gamepad**, and its touch panel is reported as mouse events, so it
   declares `PNTR_APP_HAS_MOUSE` only.
 - **ESP32's `PNTR_LOAD_FILE`/`PNTR_SAVE_FILE` only exist under `PNTR_APP_ESP32_SD`.**
-- **CLI and web use pntr's default `stdio` file loading.**
+- **CLI, RGFW and web use pntr's default `stdio` file loading.**
+- **RGFW has no gamepad, clipboard or cursor hooks**, and no `PNTR_APP_LOG`, so logging falls back
+  to the core's `printf()`/`fprintf(stderr)`.
