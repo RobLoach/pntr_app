@@ -364,23 +364,6 @@ bool Update(pntr_app* app, pntr_image* screen) {
     pntr_draw_text_ex(screen, appData->font, 4, 14, PNTR_GOLD, 0, "Confetti: %d", alive);
     pntr_draw_text_ex(screen, appData->font, 4, 24, PNTR_PINK, 0, "Bursts: %d", appData->bursts);
 
-    // Which features this platform has. Lit up when supported, dimmed when not.
-    const struct {
-        pntr_app_feature feature;
-        const char* name;
-    } features[] = {
-        { PNTR_APP_FEATURE_KEYBOARD, "KEY" }, { PNTR_APP_FEATURE_MOUSE, "PTR" },
-        { PNTR_APP_FEATURE_GAMEPAD, "PAD" }, { PNTR_APP_FEATURE_SOUND, "SND" },
-        { PNTR_APP_FEATURE_CLIPBOARD, "CLIP" }, { PNTR_APP_FEATURE_FILE_DROPPED, "DROP" },
-        { PNTR_APP_FEATURE_SAVE_LOAD, "SAVE" }
-    };
-    int x = 4;
-    for (int i = 0; i < (int)(sizeof(features) / sizeof(features[0])); i++) {
-        bool has = pntr_app_has_feature(app, features[i].feature);
-        pntr_draw_text(screen, appData->font, features[i].name, x, screen->height - 9, has ? PNTR_WHITE : pntr_new_color(40, 70, 50, 255));
-        x += pntr_measure_text(appData->font, features[i].name) + 4;
-    }
-
     // Help, listing only the controls this platform actually has.
     if (appData->showHelp) {
         const char* lines[16];
