@@ -572,13 +572,24 @@ void pntr_app_platform_fix_mouse_coordinates(pntr_app* app, pntr_app_event* even
     SDL_FRect dstRect;
     pntr_app_platform_get_destination(app->screen, app->platform, &dstRect);
 
+    // Mouse motion is in window points, while the destination is in render pixels.
+    float density = SDL_GetWindowPixelDensity(window);
+    if (density <= 0.0f) {
+        density = 1.0f;
+    }
+
     if (SDL_GetWindowRelativeMouseMode(window)) {
-        event->mouseDeltaX = (float)mouseMotion->xrel;
-        event->mouseDeltaY = (float)mouseMotion->yrel;
+        // Scale the movement from window points to screen pixels.
+        event->mouseX = app->mouseX;
+        event->mouseY = app->mouseY;
+        if (dstRect.w > 0 && dstRect.h > 0) {
+            event->mouseDeltaX = mouseMotion->xrel * density * (float)app->screen->width / dstRect.w;
+            event->mouseDeltaY = mouseMotion->yrel * density * (float)app->screen->height / dstRect.h;
+        }
     }
     else {
-        event->mouseX = mouseMotion->x;
-        event->mouseY = mouseMotion->y;
+        event->mouseX = mouseMotion->x * density;
+        event->mouseY = mouseMotion->y * density;
         pntr_app_unproject_mouse(app->screen->width, app->screen->height,
             dstRect.x, dstRect.y, dstRect.w, dstRect.h,
             &event->mouseX, &event->mouseY);
@@ -587,7 +598,13 @@ void pntr_app_platform_fix_mouse_coordinates(pntr_app* app, pntr_app_event* even
 
 #ifndef PNTR_APP_SHOW_MOUSE
     bool pntr_app_platform_show_mouse(pntr_app* app, bool show) {
-        (void)app;
+        pntr_app_sdl_platform* platform = (pntr_app_sdl_platform*)app->platform;
+
+        // Hiding the mouse locks it to the window and reports relative movement.
+        if (platform != NULL && platform->window != NULL) {
+            SDL_SetWindowRelativeMouseMode(platform->window, !show);
+        }
+
         if (show) {
             return SDL_ShowCursor();
         }

@@ -270,8 +270,10 @@ fields zero expecting it to mean anything. Either way the core clamps the result
 
 Both styles are in use, chosen by whether the cursor is captured:
 
-- SDL checks `SDL_GetWindowRelativeMouseMode()` and reports deltas when captured, otherwise
-  unprojected absolute coordinates (`pntr_app_platform_fix_mouse_coordinates()`).
+- SDL enables `SDL_SetWindowRelativeMouseMode()` when `pntr_app_show_mouse(app, false)` hides
+  the cursor, then checks `SDL_GetWindowRelativeMouseMode()` and reports deltas scaled to screen
+  pixels when captured, otherwise unprojected absolute coordinates
+  (`pntr_app_platform_fix_mouse_coordinates()`).
 - raylib checks `IsCursorHidden()` and does the same (`pntr_app_raylib_fix_mouse_coordinates()`).
 - libretro reports absolute for `RETRO_DEVICE_POINTER` and relative for `RETRO_DEVICE_MOUSE`.
 - Web, CLI and ESP32 only ever report absolute positions.
