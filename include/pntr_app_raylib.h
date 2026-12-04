@@ -49,6 +49,7 @@ typedef struct pntr_sound_raylib {
  */
 typedef struct pntr_audio_stream_raylib {
     AudioStream stream;
+    int sampleRate;
     int channels;
     int subBufferFrames;
     int16_t* pending;
@@ -703,14 +704,15 @@ pntr_audio_stream* pntr_app_raylib_load_audio_stream(int sampleRate, int channel
     }
 
     // A 30th of a second per sub-buffer, so a stream fed once a frame never runs dry.
+    output->sampleRate = sampleRate;
     output->channels = channels;
     output->subBufferFrames = sampleRate / 30;
     if (output->subBufferFrames < 256) {
         output->subBufferFrames = 256;
     }
 
-    // Hold up to a quarter second, and drop anything beyond that to keep the latency down.
-    output->pendingCapacity = sampleRate / 4;
+    // Drop anything beyond the maximum latency, to keep it down.
+    output->pendingCapacity = (int)((float)sampleRate * PNTR_APP_AUDIO_STREAM_MAX_LATENCY);
     if (output->pendingCapacity < output->subBufferFrames * 2) {
         output->pendingCapacity = output->subBufferFrames * 2;
     }
@@ -757,6 +759,10 @@ bool pntr_app_raylib_update_audio_stream(pntr_audio_stream* stream, const int16_
     audio->pendingFrames += frames;
 
     pntr_app_raylib_feed_audio_stream(audio);
+
+    // Nudge the playback speed to keep the queue from drifting. raylib is playing about one sub-buffer on top of what's pending.
+    float queued = (float)(audio->pendingFrames + audio->subBufferFrames) / (float)audio->sampleRate;
+    SetAudioStreamPitch(audio->stream, pntr_app_audio_stream_ratio(queued));
 
     return frames == frameCount;
 }

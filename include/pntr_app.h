@@ -931,6 +931,17 @@ PNTR_APP_API bool pntr_app_platform_update_delta_time(pntr_app* app);
  */
 PNTR_APP_API bool pntr_app_platform_set_size(pntr_app* app, int width, int height);
 
+/**
+ * Gets the playback speed for an audio stream that keeps its queue near PNTR_APP_AUDIO_STREAM_LATENCY.
+ *
+ * @param queued How many seconds of audio the stream currently has queued.
+ *
+ * @return The playback speed, where 1.0f is normal and higher plays faster.
+ *
+ * @internal
+ */
+PNTR_APP_API float pntr_app_audio_stream_ratio(float queued);
+
 #ifdef PNTR_ENABLE_VARGS
 PNTR_APP_API void pntr_app_log_ex(pntr_app_log_type type, const char* message, ...);
 #endif
@@ -1006,6 +1017,44 @@ PNTR_APP_API bool pntr_app_save_header_read(const void* data, size_t size, size_
 #ifndef PNTR_APP_SAVE_FILENAME
     #define PNTR_APP_SAVE_FILENAME "pntr_app.save"
 #endif
+
+#ifndef PNTR_APP_AUDIO_STREAM_LATENCY
+/**
+ * How many seconds of audio an audio stream aims to keep queued.
+ *
+ * Playback speeds up a little when more is queued, and slows down when less is, so the producer
+ * and the audio device running at slightly different rates neither builds up lag nor runs dry.
+ */
+#define PNTR_APP_AUDIO_STREAM_LATENCY 0.1f
+#endif
+
+#ifndef PNTR_APP_AUDIO_STREAM_MAX_LATENCY
+/**
+ * How many seconds of audio an audio stream can have queued before new samples are dropped.
+ */
+#define PNTR_APP_AUDIO_STREAM_MAX_LATENCY 0.25f
+#endif
+
+#ifndef PNTR_APP_AUDIO_STREAM_MAX_RATE_CHANGE
+/**
+ * How far an audio stream's playback speed may stray from normal to stay at its target latency.
+ *
+ * 0.005 is half a percent, under 10 cents of pitch, which is too little to hear.
+ */
+#define PNTR_APP_AUDIO_STREAM_MAX_RATE_CHANGE 0.005f
+#endif
+
+PNTR_APP_API float pntr_app_audio_stream_ratio(float queued) {
+    float offset = (queued - PNTR_APP_AUDIO_STREAM_LATENCY) / PNTR_APP_AUDIO_STREAM_LATENCY;
+    if (offset > 1.0f) {
+        offset = 1.0f;
+    }
+    else if (offset < -1.0f) {
+        offset = -1.0f;
+    }
+
+    return 1.0f + offset * PNTR_APP_AUDIO_STREAM_MAX_RATE_CHANGE;
+}
 
 #ifndef PNTR_APP_SARGS_MAX_ARGS
 /**

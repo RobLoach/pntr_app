@@ -187,9 +187,12 @@ Notes on the ones with contracts beyond the signature:
 - The core validates audio stream arguments before calling the hooks: `sampleRate` is positive,
   `channels` is 1 or 2, `samples` is not `NULL` and `frameCount` is positive.
   `PNTR_APP_UPDATE_AUDIO_STREAM` should drop samples, and return `false`, rather than let the
-  queued audio grow past about a quarter of a second. SDL opens its own logical playback device
-  per stream, raylib feeds an `AudioStream` a whole sub-buffer at a time, libretro resamples
-  into its mix, and web schedules WebAudio buffers back to back.
+  queued audio grow past `PNTR_APP_AUDIO_STREAM_MAX_LATENCY`. It should also pass the seconds
+  queued to `pntr_app_audio_stream_ratio()` and play at that speed, so a producer that runs a
+  little faster or slower than the audio device neither builds up lag nor runs dry. SDL opens its
+  own logical playback device per stream, raylib feeds an `AudioStream` a whole sub-buffer at a
+  time, libretro resamples into its mix, and web schedules WebAudio buffers back to back.
+  libretro's audio callback may run on another thread, so its streams share atomics with it.
 - `PNTR_APP_SET_CLIPBOARD` is called *after* the core has copied the text into `app->clipboard`,
   and is handed `app->clipboard` rather than the caller's string.
 - `PNTR_APP_CLIPBOARD` must return newly allocated memory that the core takes ownership of (it

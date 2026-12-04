@@ -869,13 +869,6 @@ void pntr_app_sdl_set_volume(pntr_sound* sound, float volume) {
 #endif
 
 /**
- * How many seconds of audio a stream can have queued before new samples are dropped.
- */
-#ifndef PNTR_APP_SDL_AUDIO_STREAM_MAX_QUEUED
-#define PNTR_APP_SDL_AUDIO_STREAM_MAX_QUEUED 0.25f
-#endif
-
-/**
  * Internal structure for a raw SDL audio stream.
  *
  * @internal
@@ -883,7 +876,7 @@ void pntr_app_sdl_set_volume(pntr_sound* sound, float volume) {
 typedef struct pntr_audio_stream_sdl {
     SDL_AudioStream* stream;
     int frameSize;
-    int maxQueued;
+    int bytesPerSecond;
 } pntr_audio_stream_sdl;
 
 #ifndef PNTR_APP_LOAD_AUDIO_STREAM
@@ -907,7 +900,7 @@ pntr_audio_stream* pntr_app_sdl_load_audio_stream(int sampleRate, int channels) 
     }
 
     output->frameSize = (int)sizeof(int16_t) * channels;
-    output->maxQueued = (int)((float)(sampleRate * output->frameSize) * PNTR_APP_SDL_AUDIO_STREAM_MAX_QUEUED);
+    output->bytesPerSecond = sampleRate * output->frameSize;
     SDL_ResumeAudioStreamDevice(output->stream);
 
     return (pntr_audio_stream*)output;
@@ -920,9 +913,13 @@ bool pntr_app_sdl_update_audio_stream(pntr_audio_stream* stream, const int16_t* 
     pntr_audio_stream_sdl* audio = (pntr_audio_stream_sdl*)stream;
 
     // Drop the samples when playback is too far behind, rather than letting the latency grow.
-    if (SDL_GetAudioStreamQueued(audio->stream) > audio->maxQueued) {
+    float queued = (float)SDL_GetAudioStreamQueued(audio->stream) / (float)audio->bytesPerSecond;
+    if (queued > PNTR_APP_AUDIO_STREAM_MAX_LATENCY) {
         return false;
     }
+
+    // Nudge the playback speed to keep the queue from drifting.
+    SDL_SetAudioStreamFrequencyRatio(audio->stream, pntr_app_audio_stream_ratio(queued));
 
     return SDL_PutAudioStreamData(audio->stream, samples, frameCount * audio->frameSize);
 }

@@ -190,12 +190,16 @@ EM_JS(pntr_audio_stream*, pntr_app_web_load_audio_stream, (int sampleRate, int c
     return Module.pntr_audio_streams.length;
 })
 
-#define PNTR_APP_UPDATE_AUDIO_STREAM pntr_app_web_update_audio_stream
-EM_JS(bool, pntr_app_web_update_audio_stream, (pntr_audio_stream* stream, const int16_t* samples, int frameCount), {
+/**
+ * Gets how many seconds of audio the stream has scheduled ahead of playback, or -1 when it can't play.
+ *
+ * @internal
+ */
+EM_JS(float, pntr_app_web_audio_stream_queued, (pntr_audio_stream* stream), {
     const context = Module.pntr_audio_context;
     const audio = Module.pntr_audio_streams[stream - 1];
     if (!context || !audio) {
-        return false;
+        return -1;
     }
 
     // The browser only starts audio after a user gesture, so keep asking until it does.
@@ -203,13 +207,22 @@ EM_JS(bool, pntr_app_web_update_audio_stream, (pntr_audio_stream* stream, const 
         context.resume().catch(() => {});
     }
 
-    // Drop the samples when playback is too far behind, rather than letting the latency grow.
+    return Math.max(0, audio.time - context.currentTime);
+})
+
+/**
+ * Schedules the samples to play right after the ones before them, at the given playback speed.
+ *
+ * @internal
+ */
+EM_JS(void, pntr_app_web_audio_stream_play, (pntr_audio_stream* stream, const int16_t* samples, int frameCount, float ratio, float latency), {
+    const context = Module.pntr_audio_context;
+    const audio = Module.pntr_audio_streams[stream - 1];
+
+    // After running dry, start again a little ahead so there's time to queue more.
     const now = context.currentTime;
     if (audio.time < now) {
-        audio.time = now + 0.05;
-    }
-    else if (audio.time - now > 0.25) {
-        return false;
+        audio.time = now + latency;
     }
 
     const buffer = context.createBuffer(audio.channels, frameCount, audio.sampleRate);
@@ -223,12 +236,25 @@ EM_JS(bool, pntr_app_web_update_audio_stream, (pntr_audio_stream* stream, const 
 
     const source = context.createBufferSource();
     source.buffer = buffer;
+    source.playbackRate.value = ratio;
     source.connect(context.destination);
     source.start(audio.time);
-    audio.time += buffer.duration;
+    audio.time += buffer.duration / ratio;
+})
+
+#define PNTR_APP_UPDATE_AUDIO_STREAM pntr_app_web_update_audio_stream
+bool pntr_app_web_update_audio_stream(pntr_audio_stream* stream, const int16_t* samples, int frameCount) {
+    // Drop the samples when playback is too far behind, rather than letting the latency grow.
+    float queued = pntr_app_web_audio_stream_queued(stream);
+    if (queued < 0.0f || queued > PNTR_APP_AUDIO_STREAM_MAX_LATENCY) {
+        return false;
+    }
+
+    // Nudge the playback speed to keep the queue from drifting.
+    pntr_app_web_audio_stream_play(stream, samples, frameCount, pntr_app_audio_stream_ratio(queued), PNTR_APP_AUDIO_STREAM_LATENCY);
 
     return true;
-})
+}
 
 #define PNTR_APP_UNLOAD_AUDIO_STREAM pntr_app_web_unload_audio_stream
 EM_JS(void, pntr_app_web_unload_audio_stream, (pntr_audio_stream* stream), {
