@@ -288,7 +288,7 @@ bool pntr_app_platform_events(pntr_app* app) {
         // Toggle Fullscreen
         if (event.key == PNTR_APP_KEY_F11) {
             if (IsKeyReleased(event.key)) {
-                ToggleFullscreen();
+                ToggleBorderlessWindowed();
             }
             continue;
         }

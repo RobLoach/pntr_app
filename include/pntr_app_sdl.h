@@ -679,6 +679,8 @@ bool pntr_app_platform_init(pntr_app* app) {
         return false;
     }
 
+    SDL_SetWindowMinimumSize(platform->window, 50, 50);
+
     // Texture
     platform->texture = SDL_CreateTexture(platform->renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, app->width, app->height);
     if (platform->texture == NULL) {
