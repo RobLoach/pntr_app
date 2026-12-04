@@ -194,7 +194,7 @@ void pntr_app_raylib_destination_rect(pntr_app* app, Rectangle* outRect) {
 }
 
 void pntr_app_raylib_fix_mouse_coordinates(pntr_app* app, pntr_app_event* event, Vector2* mouseDelta) {
-    Rectangle dstRect;
+    Rectangle dstRect = { 0 };
     pntr_app_raylib_destination_rect(app, &dstRect);
 
     if (!IsCursorHidden()) {
@@ -204,42 +204,33 @@ void pntr_app_raylib_fix_mouse_coordinates(pntr_app* app, pntr_app_event* event,
             dstRect.x, dstRect.y, dstRect.width, dstRect.height,
             &event->mouseX, &event->mouseY);
     }
-    else {
-        event->mouseDeltaX = mouseDelta->x;
-        event->mouseDeltaY = mouseDelta->y;
+    else if (dstRect.width > 0 && dstRect.height > 0) {
+        event->mouseX = app->mouseX;
+        event->mouseY = app->mouseY;
 
-        // Clamp the mouse to the screen.
-        if (GetMouseX() < dstRect.x) {
-            SetMousePosition(dstRect.x, GetMouseY());
-        }
-        else if (GetMouseX() > dstRect.x + dstRect.width) {
-            SetMousePosition(dstRect.x + dstRect.width, GetMouseY());
-        }
-
-        if (GetMouseY() < dstRect.y) {
-            SetMousePosition(GetMouseX(), dstRect.y);
-        }
-        else if (GetMouseY() > dstRect.y + dstRect.height) {
-            SetMousePosition(GetMouseX(), dstRect.y + dstRect.height);
-        }
+        // The locked cursor reports unbounded deltas in window pixels, so scale them to screen
+        // pixels. The core accumulates them into the mouse position and clamps it to the screen.
+        event->mouseDeltaX = mouseDelta->x * (float)app->screen->width / dstRect.width;
+        event->mouseDeltaY = mouseDelta->y * (float)app->screen->height / dstRect.height;
     }
 }
 
 #ifndef PNTR_APP_SHOW_MOUSE
 #define PNTR_APP_SHOW_MOUSE pntr_app_platform_show_mouse
 bool pntr_app_platform_show_mouse(pntr_app* app, bool show) {
-    (void)app;
-
     if (show) {
+        // Put the cursor back where the app's mouse is, rather than the center of the window.
         EnableCursor();
+        Rectangle dstRect = { 0 };
+        pntr_app_raylib_destination_rect(app, &dstRect);
+        if (dstRect.width > 0 && dstRect.height > 0) {
+            SetMousePosition((int)(dstRect.x + (app->mouseX + 0.5f) * dstRect.width / (float)app->screen->width),
+                (int)(dstRect.y + (app->mouseY + 0.5f) * dstRect.height / (float)app->screen->height));
+        }
     }
     else {
+        // Keep the current mouse position, and only move it with the deltas from here on.
         DisableCursor();
-        SetMousePosition(GetScreenWidth() / 2, GetScreenHeight() / 2);
-        Rectangle dstRect;
-        pntr_app_raylib_destination_rect(app, &dstRect);
-        app->mouseX = (GetMouseX() - dstRect.x) * app->screen->width / dstRect.width;
-        app->mouseY = (GetMouseY() - dstRect.y) * app->screen->height / dstRect.height;
         app->mouseDeltaX = 0;
         app->mouseDeltaY = 0;
     }
