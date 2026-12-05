@@ -1,0 +1,4 @@
+# Stops at the first failure, so the last frame never runs.
+frame
+bogus
+frame

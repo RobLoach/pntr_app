@@ -164,8 +164,9 @@ Define `PNTR_APP_HEADLESS` to run without a window, driven by commands from stdi
 # Commands from stdin, each replying with "ok" or "error: <reason>".
 printf 'frame 10\nkey space\nframe 5\nscreenshot out.png 2\n' | ./build/example/pntr_app_example_headless
 
-# Commands from a script. With --update, compare saves new reference images.
-./build/example/pntr_app_example_headless --script=test.txt
+# Commands from a script, where errors say which line they're on, like "error: test.txt:5: ...".
+# Use --fail-fast to stop at the first error, and --update to save new reference images.
+./build/example/pntr_app_example_headless --fail-fast --script=test.txt
 ```
 
 ``` bash

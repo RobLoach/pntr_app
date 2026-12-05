@@ -6,7 +6,9 @@ window, the display, the input devices and the clock.
 
 This document is the contract a backend has to satisfy. Read it alongside
 [`include/pntr_app_cli.h`](../include/pntr_app_cli.h) (the smallest backend) and
-[`include/pntr_app_sdl.h`](../include/pntr_app_sdl.h) (the most complete one). Line numbers below
+[`include/pntr_app_sdl.h`](../include/pntr_app_sdl.h) (the most complete one).
+[`include/pntr_app_headless.h`](../include/pntr_app_headless.h) is a small example of a backend
+with its own loop. Line numbers below
 are a convenience; the function names are the reliable anchor, so grep if one has drifted.
 
 ## File layout
@@ -67,7 +69,10 @@ Return `true` to keep running. Returning `false` breaks the main loop, and the c
 Escape.
 
 A backend that defines `PNTR_APP_NO_ENTRY` supplies its own loop and only needs the functions that
-loop actually calls. The SDL backend is the one exception in the tree: it runs on SDL3's
+loop actually calls. The headless backend does this to run frames only when a script command asks
+for them: its `main()` reads commands, pushes their input with `pntr_app_process_event()`, and runs
+`update()` followed by `pntr_app_pre_events()` for each frame, in `pntr_app_headless_frames()`.
+The SDL backend is the one exception in the tree: it runs on SDL3's
 `SDL_AppInit`/`SDL_AppEvent`/`SDL_AppIterate` callbacks and so never defines
 `pntr_app_platform_events()` at all. libretro and ESP32 also set `PNTR_APP_NO_ENTRY` but still
 define it, because their own loops (`retro_run()` in `include/pntr_app_libretro.h` and
@@ -254,6 +259,7 @@ Escape and F11 are not handled the same way everywhere yet:
 | raylib | Quits the app (raylib's default exit key); still forwarded | Toggles borderless fullscreen at monitor resolution; not forwarded |
 | RGFW | Forwarded as `PNTR_APP_KEY_ESCAPE` | Toggles borderless fullscreen; not forwarded |
 | Web | Forwarded as `PNTR_APP_KEY_ESCAPE` | Toggles fullscreen on the canvas container; not forwarded |
+| Headless | Forwarded as `PNTR_APP_KEY_ESCAPE` | Forwarded as `PNTR_APP_KEY_F11` |
 
 ### One `pntr_app_pre_events()` per frame
 
@@ -275,6 +281,7 @@ core already handles it (`include/pntr_app.h:1159`). A backend with its own loop
 
 - libretro, at the top of `retro_run()` before `_events()` (`include/pntr_app_libretro.h:770`).
 - ESP32, at the top of `pntr_app_esp32_loop()` (`include/pntr_app_esp32.h:1188`), skipped when the last pass didn't update.
+- Headless, after each `update()` in `pntr_app_headless_frames()` (`include/pntr_app_headless.h`).
 - SDL, after `update()` in `SDL_AppIterate()` (`include/pntr_app_sdl.h:283`). SDL3 delivers events
   through `SDL_AppEvent()` *before* `SDL_AppIterate()` runs, so rolling the state over at the top
   of iterate would discard the presses `update()` has not seen yet. Any backend whose event

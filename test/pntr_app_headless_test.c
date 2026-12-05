@@ -208,7 +208,9 @@ static void Close(pntr_app* app) {
 }
 
 pntr_app Main(int argc, char* argv[]) {
-    checkResults = argc > 1 && strcmp(argv[1], "--script=pntr_app_headless_test.txt") == 0;
+    const char* script = "pntr_app_headless_test.txt";
+    size_t length = (argc > 1) ? strlen(argv[1]) : 0;
+    checkResults = length >= strlen(script) && strcmp(argv[1] + length - strlen(script), script) == 0;
 
     ASSERT(pntr_app_has_feature(NULL, PNTR_APP_FEATURE_KEYBOARD));
     ASSERT(pntr_app_has_feature(NULL, PNTR_APP_FEATURE_MOUSE));

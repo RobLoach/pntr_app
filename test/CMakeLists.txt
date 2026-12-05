@@ -43,29 +43,35 @@ else()
     target_compile_options(pntr_app_headless_test PRIVATE -Wall -Wextra -Wpedantic -Werror -Wconversion -Wsign-conversion)
 endif()
 
-# The scripts run from the build directory, where the screenshots are saved.
-file(GLOB headless_scripts RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} pntr_app_headless_test*.txt)
-foreach(script ${headless_scripts})
-    configure_file(${script} ${CMAKE_CURRENT_BINARY_DIR}/${script} COPYONLY)
-endforeach()
+# The scripts are run from the source directory, and save their screenshots in the build directory.
+set(scripts ${CMAKE_CURRENT_SOURCE_DIR})
 
 add_test(NAME pntr_app_headless_test
-    COMMAND pntr_app_headless_test --script=pntr_app_headless_test.txt
+    COMMAND pntr_app_headless_test --script=${scripts}/pntr_app_headless_test.txt
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
 )
 
 # A failing command makes the exit code non-zero.
 add_test(NAME pntr_app_headless_test_error
-    COMMAND pntr_app_headless_test --script=pntr_app_headless_test_error.txt
+    COMMAND pntr_app_headless_test --script=${scripts}/pntr_app_headless_test_error.txt
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
 )
 set_tests_properties(pntr_app_headless_test_error PROPERTIES WILL_FAIL TRUE)
 
-# The replies, in order.
+# The replies, in order, with where each error is.
 add_test(NAME pntr_app_headless_test_replies
-    COMMAND pntr_app_headless_test --script=pntr_app_headless_test_replies.txt
+    COMMAND pntr_app_headless_test --script=${scripts}/pntr_app_headless_test_replies.txt
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
 )
 set_tests_properties(pntr_app_headless_test_replies PROPERTIES PASS_REGULAR_EXPRESSION
-    "^ok\nok hello world\nok 1\nok 64 32\nok\nok 3 4\nerror: pixel is #e62937ff\nok\nerror: size is 64 32\nerror: unknown assertion, use image, pixel, mouse, size, fps or frame\nok\nok\nerror: 2048 pixels differ\nerror: could not load the image, or it's a different size\nerror: usage: arc <x> <y> <radius> <start> <end> <color> \\[thickness\\]\nerror: the file name needs a single %d, like frame%03d.png\nerror: includes are nested too deeply\n(error: a command in the included file failed\n)+error: unknown command\n$"
+    "^ok\nok hello world\nok 1\nok 64 32\nok\nok 3 4\nerror: [^\n]*pntr_app_headless_test_replies.txt:8: pixel is #e62937ff\nok\nerror: [^\n]*pntr_app_headless_test_replies.txt:10: size is 64 32\nerror: [^\n]*pntr_app_headless_test_replies.txt:11: unknown assertion, use image, pixel, mouse, size, fps or frame\nok\nok\nerror: [^\n]*pntr_app_headless_test_replies.txt:14: 2048 pixels differ\nerror: [^\n]*pntr_app_headless_test_replies.txt:15: could not load the image, or it's a different size\nerror: [^\n]*pntr_app_headless_test_replies.txt:16: usage: arc <x> <y> <radius> <start> <end> <color> \\[thickness\\]\nerror: [^\n]*pntr_app_headless_test_replies.txt:17: the file name needs a single %d, like frame%03d.png\nerror: [^\n]*pntr_app_headless_test_recursive.txt:2: includes are nested too deeply\n(error: [^\n]*pntr_app_headless_test_recursive.txt:2: a command in the included file failed\n)+error: [^\n]*pntr_app_headless_test_replies.txt:18: a command in the included file failed\nerror: [^\n]*pntr_app_headless_test_replies.txt:19: unknown command\n$"
+)
+
+# With --fail-fast, nothing runs after the first failure.
+add_test(NAME pntr_app_headless_test_fail_fast
+    COMMAND pntr_app_headless_test --fail-fast --script=${scripts}/pntr_app_headless_test_fail_fast.txt
+    WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+)
+set_tests_properties(pntr_app_headless_test_fail_fast PROPERTIES PASS_REGULAR_EXPRESSION
+    "^ok\nerror: [^\n]*pntr_app_headless_test_fail_fast.txt:3: unknown command\n$"
 )

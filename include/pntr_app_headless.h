@@ -8,6 +8,11 @@
  * with # are ignored. The application closes at the end of the input, or when update() returns
  * false. The exit code is 1 if any command failed.
  *
+ *     --script=FILE                      Read the commands from a file, rather than stdin. Errors
+ *                                        then say where they are, like "error: steps.txt:12: ...".
+ *     --fail-fast                        Close at the first command that fails.
+ *     --update                           Have assert image save the screen as the image instead.
+ *
  * Frames
  *     frame [count]                      Run update() count times. Defaults to 1.
  *     seconds <seconds>                  Run update() for the given time, at the application's fps.
@@ -78,7 +83,7 @@
  *     assert frame <frame>
  *
  * Script
- *     include <file>                     Run the commands in another file.
+ *     include <file>                     Run the commands in another file, relative to this one.
  *     echo <text>                        Reply with the text.
  *     get <mouse|size|fps|frame>         Reply with the value.
  *     seed <number>                      Set the random seed.
@@ -136,7 +141,9 @@ typedef struct pntr_app_headless_platform {
     int frame; /** How many frames have run. */
     bool running; /** False once the application should close. */
     bool failed; /** Whether any command failed, for the exit code. */
-    bool update; /** With --update, compare saves the screen rather than comparing with it. */
+    bool update; /** With --update, assert image saves the screen rather than comparing with it. */
+    bool failFast; /** With --fail-fast, the first failed command closes the application. */
+    const char* script; /** The script being run, or NULL for stdin. Includes are relative to it. */
     int includeDepth;
     pntr_font* font; /** The default font, loaded on the first draw text. */
 } pntr_app_headless_platform;
@@ -633,6 +640,24 @@ static int pntr_app_headless_compare(pntr_app* app, const char* fileName, int to
 }
 
 /**
+ * Resolves a path relative to the directory of the given script, like C's #include. Absolute
+ * paths, and paths from stdin, are kept as they are.
+ */
+static bool pntr_app_headless_relative_path(char* out, size_t size, const char* script, const char* path) {
+    bool absolute = path[0] == '/' || path[0] == '\\' || (path[0] != '\0' && path[1] == ':');
+    size_t directory = 0;
+    if (script != NULL && !absolute) {
+        for (size_t i = 0; script[i] != '\0'; i++) {
+            if (script[i] == '/' || script[i] == '\\') {
+                directory = i + 1;
+            }
+        }
+    }
+    int length = snprintf(out, size, "%.*s%s", (int)directory, script != NULL ? script : "", path);
+    return length >= 0 && (size_t)length < size;
+}
+
+/**
  * Returned by pntr_app_headless_draw() when the command isn't a drawing command.
  */
 static const char PNTR_APP_HEADLESS_NOT_DRAWN[] = "not a drawing command";
@@ -863,7 +888,7 @@ static const char* pntr_app_headless_assert(pntr_app* app, char** args, int coun
     return NULL;
 }
 
-static bool pntr_app_headless_run(pntr_app* app, FILE* input);
+static bool pntr_app_headless_run(pntr_app* app, FILE* input, const char* script);
 
 /**
  * Runs a single command line.
@@ -1190,13 +1215,19 @@ static const char* pntr_app_headless_command(pntr_app* app, char* line, char* re
         if (platform->includeDepth >= PNTR_APP_HEADLESS_MAX_INCLUDE_DEPTH) {
             return "includes are nested too deeply";
         }
-        FILE* file = fopen(args[0], "r");
+        char path[PNTR_APP_HEADLESS_LINE_LENGTH];
+        if (!pntr_app_headless_relative_path(path, sizeof(path), platform->script, args[0])) {
+            return "the file path is too long";
+        }
+        FILE* file = fopen(path, "r");
         if (file == NULL) {
             return "could not open the file";
         }
+        const char* script = platform->script;
         platform->includeDepth++;
-        bool succeeded = pntr_app_headless_run(app, file);
+        bool succeeded = pntr_app_headless_run(app, file, path);
         platform->includeDepth--;
+        platform->script = script;
         fclose(file);
         return succeeded ? NULL : "a command in the included file failed";
     }
@@ -1238,15 +1269,20 @@ static const char* pntr_app_headless_command(pntr_app* app, char* line, char* re
 }
 
 /**
- * Runs each command in the input, replying to each.
+ * Runs each command in the input, replying to each. Errors from a script say where they are.
+ *
+ * @param script The file name of the input, or NULL for stdin.
  *
  * @return False if any of the commands failed.
  */
-static bool pntr_app_headless_run(pntr_app* app, FILE* input) {
+static bool pntr_app_headless_run(pntr_app* app, FILE* input, const char* script) {
     pntr_app_headless_platform* platform = (pntr_app_headless_platform*)app->platform;
     bool succeeded = true;
+    int lineNumber = 0;
     char line[PNTR_APP_HEADLESS_LINE_LENGTH];
     while (platform->running && fgets(line, sizeof(line), input) != NULL) {
+        lineNumber++;
+
         // Trim the line ending and leading whitespace.
         line[strcspn(line, "\r\n")] = '\0';
         char* start = line + strspn(line, " \t");
@@ -1254,12 +1290,22 @@ static bool pntr_app_headless_run(pntr_app* app, FILE* input) {
             continue;
         }
 
+        // Includes run within the command, so set the script for every command.
+        platform->script = script;
         char reply[PNTR_APP_HEADLESS_LINE_LENGTH] = {0};
         const char* error = pntr_app_headless_command(app, start, reply, sizeof(reply));
         if (error != NULL) {
-            printf("error: %s\n", error);
+            if (script != NULL) {
+                printf("error: %s:%d: %s\n", script, lineNumber, error);
+            }
+            else {
+                printf("error: %s\n", error);
+            }
             succeeded = false;
             platform->failed = true;
+            if (platform->failFast) {
+                platform->running = false;
+            }
         }
         else if (reply[0] != '\0') {
             printf("ok %s\n", reply);
@@ -1280,10 +1326,13 @@ static bool pntr_app_headless_run(pntr_app* app, FILE* input) {
 int main(int argc, char* argv[]) {
     // Commands come from --script=FILE, or stdin.
     FILE* input = stdin;
+    const char* script = NULL;
     bool update = false;
+    bool failFast = false;
     for (int i = 1; i < argc; i++) {
         if (strncmp(argv[i], "--script=", 9) == 0) {
-            input = fopen(argv[i] + 9, "r");
+            script = argv[i] + 9;
+            input = fopen(script, "r");
             if (input == NULL) {
                 fprintf(stderr, "Could not open the script %s\n", argv[i] + 9);
                 return 1;
@@ -1291,6 +1340,9 @@ int main(int argc, char* argv[]) {
         }
         else if (strcmp(argv[i], "--update") == 0) {
             update = true;
+        }
+        else if (strcmp(argv[i], "--fail-fast") == 0) {
+            failFast = true;
         }
     }
 
@@ -1304,7 +1356,8 @@ int main(int argc, char* argv[]) {
 
     pntr_app_headless_platform* platform = (pntr_app_headless_platform*)app.platform;
     platform->update = update;
-    pntr_app_headless_run(&app, input);
+    platform->failFast = failFast;
+    pntr_app_headless_run(&app, input, script);
     bool failed = platform->failed;
 
     if (input != stdin) {
