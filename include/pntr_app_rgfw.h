@@ -500,6 +500,24 @@ bool pntr_app_platform_update_delta_time(pntr_app* app) {
     return true;
 }
 
+#ifndef PNTR_APP_WAIT
+#define PNTR_APP_WAIT pntr_app_rgfw_wait
+/**
+ * Sleep until the next frame is due, or until an event comes in.
+ */
+void pntr_app_rgfw_wait(pntr_app* app) {
+    if (app == NULL || app->platform == NULL || app->fps <= 0) {
+        return;
+    }
+
+    pntr_app_rgfw_platform* platform = (pntr_app_rgfw_platform*)app->platform;
+    double remaining = platform->timerLast + 1.0 / (double)app->fps - pntr_app_rgfw_time();
+    if (remaining > 0.0) {
+        RGFW_waitForEvent((i32)(remaining * 1000.0));
+    }
+}
+#endif
+
 bool pntr_app_platform_set_size(pntr_app* app, int width, int height) {
     if (app == NULL || app->platform == NULL) {
         return false;

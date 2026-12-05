@@ -37,6 +37,7 @@ typedef struct pntr_app_sdl_platform {
     SDL_Renderer* renderer;
     SDL_Texture* texture;
     uint64_t timerLastTime;
+    uint64_t timerNextTime;
 } pntr_app_sdl_platform;
 
 void pntr_app_sdl_free(void* ptr);
@@ -701,8 +702,16 @@ bool pntr_app_platform_init(pntr_app* app) {
         SDL_free(gamepadIds);
     }
 
+    // Have SDL call SDL_AppIterate() at the desired framerate, rather than spinning the CPU.
+    if (app->fps > 0) {
+        char rate[16];
+        SDL_snprintf(rate, sizeof(rate), "%d", app->fps);
+        SDL_SetHint(SDL_HINT_MAIN_CALLBACK_RATE, rate);
+    }
+
     // Start the tick counter for the delta time.
     platform->timerLastTime = SDL_GetTicksNS();
+    platform->timerNextTime = platform->timerLastTime;
 
     // Random Number Generator
     pntr_app_random_set_seed(app, (uint64_t)SDL_GetPerformanceCounter());
@@ -896,16 +905,25 @@ bool pntr_app_platform_update_delta_time(pntr_app* app) {
     pntr_app_sdl_platform* platform = app->platform;
 
     Uint64 now = SDL_GetTicksNS();
-    uint64_t delta = now - platform->timerLastTime;
 
-    // Calculate if it's time to update
-    if (app->fps <= 0 || (delta > (1000000000.0f / (float)app->fps))) {
-        platform->timerLastTime = now;
-        app->deltaTime = (float)delta / 1000000000.0f;
-        return true;
+    // Calculate if it's time to update. SDL_HINT_MAIN_CALLBACK_RATE calls this about once a frame,
+    // give or take some jitter, so let it come in a little early, and keep to a schedule so that
+    // the updates still average out to app->fps.
+    if (app->fps > 0) {
+        uint64_t frame = SDL_NS_PER_SECOND / (uint64_t)app->fps;
+        if (now + frame / 4 < platform->timerNextTime) {
+            return false;
+        }
+
+        platform->timerNextTime += frame;
+        if (platform->timerNextTime < now) {
+            platform->timerNextTime = now + frame;
+        }
     }
 
-    return false;
+    app->deltaTime = (float)(now - platform->timerLastTime) / 1000000000.0f;
+    platform->timerLastTime = now;
+    return true;
 }
 
 #ifndef PNTR_APP_SET_ICON
