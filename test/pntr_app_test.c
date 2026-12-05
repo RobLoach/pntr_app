@@ -123,9 +123,15 @@ bool Init(pntr_app* app) {
 
     // pntr_app_set_size
     {
+        // The screen given to update() must stay valid after resizing.
+        pntr_image* screen = app->screen;
         ASSERT(pntr_app_set_size(app, 50, 10));
         ASSERT(pntr_app_width(app) == 50);
         ASSERT(pntr_app_height(app) == 10);
+        ASSERT(app->screen == screen);
+        ASSERT(screen->width == 50);
+        ASSERT(screen->height == 10);
+        pntr_draw_point(screen, 49, 9, PNTR_RED);
 
         ASSERT(pntr_app_set_size(app, 80, 24));
         ASSERT(pntr_app_width(app) == 80);
