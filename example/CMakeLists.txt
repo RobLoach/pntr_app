@@ -165,13 +165,17 @@ if (PNTR_APP_BUILD_EXAMPLE_RETRO AND NOT EMSCRIPTEN)
 	    "${libretro_common_SOURCE_DIR}/audio/conversion/s16_to_float.c"
 	    "${libretro_common_SOURCE_DIR}/audio/conversion/stereo_to_mono_float.c"
 	    "${libretro_common_SOURCE_DIR}/audio/resampler/audio_resampler.c"
+	    "${libretro_common_SOURCE_DIR}/audio/resampler/audio_resampler_int16.c"
 	    "${libretro_common_SOURCE_DIR}/audio/resampler/drivers/nearest_resampler.c"
+	    "${libretro_common_SOURCE_DIR}/audio/resampler/drivers/nearest_resampler_int16.c"
 	    "${libretro_common_SOURCE_DIR}/audio/resampler/drivers/sinc_resampler.c"
+	    "${libretro_common_SOURCE_DIR}/audio/resampler/drivers/sinc_resampler_int16.c"
 	    "${libretro_common_SOURCE_DIR}/compat/compat_posix_string.c"
 	    "${libretro_common_SOURCE_DIR}/compat/compat_snprintf.c"
 	    "${libretro_common_SOURCE_DIR}/compat/compat_strcasestr.c"
 	    "${libretro_common_SOURCE_DIR}/compat/compat_strl.c"
 	    "${libretro_common_SOURCE_DIR}/compat/fopen_utf8.c"
+	    "${libretro_common_SOURCE_DIR}/formats/audio_transfer.c"
 	    "${libretro_common_SOURCE_DIR}/formats/wav/rwav.c"
 	    "${libretro_common_SOURCE_DIR}/features/features_cpu.c"
 	    "${libretro_common_SOURCE_DIR}/encodings/encoding_utf.c"
@@ -185,9 +189,13 @@ if (PNTR_APP_BUILD_EXAMPLE_RETRO AND NOT EMSCRIPTEN)
 	    "${libretro_common_SOURCE_DIR}/streams/file_stream_transforms.c"
 	    "${libretro_common_SOURCE_DIR}/streams/memory_stream.c"
 	    "${libretro_common_SOURCE_DIR}/string/stdstring.c"
-	    #"${libretro_common_SOURCE_DIR}/time/rtime.c"
+	    "${libretro_common_SOURCE_DIR}/string/rstrtod.c"
+	    "${libretro_common_SOURCE_DIR}/time/rtime.c"
 	    "${libretro_common_SOURCE_DIR}/vfs/vfs_implementation.c"
     )
+    if (UNIX)
+        target_link_libraries(pntr_app_example_libretro_common PUBLIC m)
+    endif()
     target_include_directories(pntr_app_example_libretro_common PUBLIC
         "${libretro_common_SOURCE_DIR}/include"
         "${libretro_deps_SOURCE_DIR}"
