@@ -1151,15 +1151,20 @@ int main(int argc, char* argv[]) {
         // reached on the other platforms.
         emscripten_set_main_loop_arg(pntr_app_emscripten_update_loop, &app, 0, 1);
     #else
+        bool updated = true;
         do {
-            // Events
-            pntr_app_pre_events(&app);
+            // Events. Only roll the input state over once update() has seen it, otherwise the
+            // passes that skip update() would hide edges like pntr_app_key_pressed().
+            if (updated) {
+                pntr_app_pre_events(&app);
+            }
             if (!pntr_app_platform_events(&app)) {
                 break;
             }
 
             // Update callback
-            if (pntr_app_platform_update_delta_time(&app) && app.update != NULL) {
+            updated = pntr_app_platform_update_delta_time(&app);
+            if (updated && app.update != NULL) {
                 pntr_app_update_fps(&app);
                 if (!app.update(&app, app.screen)) {
                     break;

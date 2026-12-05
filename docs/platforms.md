@@ -57,7 +57,7 @@ call `PNTR_APP_CLOSE_AUDIO` and `pntr_app_platform_close()` for you.)
 ### `bool pntr_app_platform_events(pntr_app* app)`
 
 Called once per frame, immediately after `pntr_app_pre_events()` and before `update()`
-(`include/pntr_app.h:1156-1157`).
+(`include/pntr_app.h:1158-1161`).
 
 Must drain the platform's input queue, translate each input into a `pntr_app_event` and hand it to
 `pntr_app_process_event()`. See [Pushing input](#pushing-input).
@@ -240,12 +240,14 @@ forever, so the SDL backend keeps its own slot table and translates with
 `pntr_app_mouse_button_pressed()` and the mouse wheel never reset, so a single press reads as held
 forever.
 
-It must run exactly once per frame. If the backend uses the core's `main()` the core already
-handles it (`include/pntr_app.h:1156`). A backend with its own loop calls it itself:
+It must run exactly once per frame, and only after `update()` has seen the input. Loops that go
+round more often than they call `update()` skip it on those passes, or a press that lands on one
+of them is rolled over before `update()` ever sees it. If the backend uses the core's `main()` the
+core already handles it (`include/pntr_app.h:1159`). A backend with its own loop calls it itself:
 
 - libretro, at the top of `retro_run()` before `_events()` (`include/pntr_app_libretro.h:770`).
-- ESP32, at the top of `pntr_app_esp32_loop()` (`include/pntr_app_esp32.h:1185`).
-- SDL, at the **end** of `SDL_AppIterate()` (`include/pntr_app_sdl.h:286`). SDL3 delivers events
+- ESP32, at the top of `pntr_app_esp32_loop()` (`include/pntr_app_esp32.h:1188`), skipped when the last pass didn't update.
+- SDL, after `update()` in `SDL_AppIterate()` (`include/pntr_app_sdl.h:283`). SDL3 delivers events
   through `SDL_AppEvent()` *before* `SDL_AppIterate()` runs, so rolling the state over at the top
   of iterate would discard the presses `update()` has not seen yet. Any backend whose event
   delivery happens before its frame callback needs the same ordering.

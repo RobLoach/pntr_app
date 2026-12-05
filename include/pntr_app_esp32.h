@@ -1181,13 +1181,18 @@ PNTR_APP_API bool pntr_app_esp32_setup(void) {
 
 PNTR_APP_API bool pntr_app_esp32_loop(void) {
     pntr_app* app = &pntr_app_esp32_app;
+    static bool updated = true;
 
-    pntr_app_pre_events(app);
+    // Only roll the input state over once update() has seen it, so a touch isn't missed.
+    if (updated) {
+        pntr_app_pre_events(app);
+    }
     if (!pntr_app_platform_events(app)) {
         return false;
     }
 
-    if (pntr_app_platform_update_delta_time(app)) {
+    updated = pntr_app_platform_update_delta_time(app);
+    if (updated) {
         pntr_app_update_fps(app);
         if (app->update != NULL && !app->update(app, app->screen)) {
             return false;
