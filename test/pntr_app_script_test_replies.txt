@@ -9,11 +9,11 @@ assert pixel 0 0 white
 assert size 64 32
 assert size 1 2
 assert nothing
-screenshot pntr_app_headless_test_replies.png
+screenshot pntr_app_script_test_replies.png
 clear white
-assert image pntr_app_headless_test_replies.png 0 pntr_app_headless_test_replies_diff.png
-assert image pntr_app_headless_test_missing.png
+assert image pntr_app_script_test_replies.png 0 pntr_app_script_test_replies_diff.png
+assert image pntr_app_script_test_missing.png
 arc 1 2
 record no_number.png 2
-include pntr_app_headless_test_recursive.txt
+include pntr_app_script_test_recursive.txt
 bogus

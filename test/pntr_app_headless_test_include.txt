@@ -1,2 +1,0 @@
-# Included by pntr_app_headless_test.txt.
-frame 2

@@ -2,7 +2,8 @@
 include(FetchContent)
 FetchContent_Declare(
     pntr
-    URL https://github.com/RobLoach/pntr/archive/refs/tags/v0.1.0.zip
+    # TODO: Use a pntr release with pntr_script.h, once RobLoach/pntr#282 is merged.
+    URL https://github.com/RobLoach/pntr/archive/refs/heads/pntr-script.zip
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE
 )
 FetchContent_MakeAvailable(pntr)

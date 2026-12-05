@@ -9,7 +9,7 @@
     !defined(PNTR_APP_SDL) && \
     !defined(PNTR_APP_RGFW) && \
     !defined(PNTR_APP_ESP32) && \
-    !defined(PNTR_APP_HEADLESS)
+    !defined(PNTR_APP_SCRIPT)
     // libretro
     #if defined(__LIBRETRO__)
         #define PNTR_APP_LIBRETRO

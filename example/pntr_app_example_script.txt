@@ -1,7 +1,7 @@
-# Plays the example with pntr_app_example_headless, saving screenshots to screenshots/.
+# Plays the example with pntr_app_example_script, saving screenshots to screenshots/.
 #
 #     mkdir -p screenshots
-#     ./pntr_app_example_headless --fail-fast --script=pntr_app_example_headless.txt
+#     ./pntr_app_example_script --fail-fast --script=pntr_app_example_script.txt
 
 frame 30
 assert size 256 144

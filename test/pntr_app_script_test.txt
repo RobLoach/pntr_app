@@ -1,4 +1,4 @@
-# Commands for pntr_app_headless_test.c, which checks what they did.
+# Commands for pntr_app_script_test.c, which checks what they did.
 
 # Input
 frame 3
@@ -13,6 +13,7 @@ frame
 keyup b
 frame
 hold key c 5
+assert typed aHi 2bc
 hold gamepad x 3 2
 drag 0 0 20 10 4
 
@@ -28,26 +29,26 @@ cheat DEF 3 off
 cheatreset
 reset
 clipboard hello world
-save pntr_app_headless_test.sav
-load pntr_app_headless_test.sav
+save pntr_app_script_test.sav
+load pntr_app_script_test.sav
 seed 1234
 
 # Screen
 size 32 16
 frame
-screenshot pntr_app_headless_test.png
-screenshot pntr_app_headless_test_2x.png 2
+screenshot pntr_app_script_test.png
+screenshot pntr_app_script_test_2x.png 2
 assert pixel 0 0 #e62937
-assert image pntr_app_headless_test.png
+assert image pntr_app_script_test.png
 assert size 32 16
 assert mouse 20 10
 assert fps 30
-record pntr_app_headless_test_%02d.png 3
+record pntr_app_script_test_%02d.png 3
 ascii 16
 
 # Drawing, on a larger screen
 size 64 32
-image pntr_app_headless_test.png 0 0
+image pntr_app_script_test.png 0 0
 rect 0 0 32 16 white
 fillrect 2 2 4 4 green
 line 0 15 31 15 blue 2
@@ -62,10 +63,10 @@ assert pixel 3 3 green
 assert pixel 34 3 yellow
 assert pixel 48 28 purple
 assert pixel 60 6 pink
-screenshot pntr_app_headless_test_draw.png
+screenshot pntr_app_script_test_draw.png
 
 # Script
-include pntr_app_headless_test_include.txt
+include pntr_app_script_test_include.txt
 assert frame 103
 echo done
 quit

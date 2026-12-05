@@ -1,6 +1,6 @@
-// Runs with the commands in pntr_app_headless_test.txt, and checks what they did.
+// Runs with the commands in pntr_app_script_test.txt, and checks what they did.
 #define PNTR_APP_IMPLEMENTATION
-#define PNTR_APP_HEADLESS
+#define PNTR_APP_SCRIPT
 #define PNTR_ENABLE_DEFAULT_FONT
 #include "pntr_app.h"
 
@@ -133,6 +133,20 @@ static void Event(pntr_app* app, pntr_app_event* event) {
     }
 }
 
+/**
+ * The typed text, as a script value, added through pntr_app_script().
+ */
+static const char* get_typed(pntr_script* script) {
+    return pntr_script_format(script, "%s", typed);
+}
+
+static bool Init(pntr_app* app) {
+    pntr_script* script = pntr_app_script(app);
+    ASSERT(script != NULL);
+    ASSERT(pntr_script_add_value(script, "typed", "assert typed <text>", "The text typed so far.", get_typed));
+    return true;
+}
+
 static void assert_image_size(const char* fileName, int width, int height) {
     pntr_image* image = pntr_load_image(fileName);
     ASSERT(image != NULL);
@@ -176,17 +190,17 @@ static void Close(pntr_app* app) {
     ASSERT(pntr_app_random(app, 0, 1000000) == prand_int(&expected, 0, 1000000));
 
     // Screenshots, at the new size.
-    pntr_image* screenshot = pntr_load_image("pntr_app_headless_test.png");
+    pntr_image* screenshot = pntr_load_image("pntr_app_script_test.png");
     ASSERT(screenshot != NULL);
     ASSERT(screenshot->width == 32 && screenshot->height == 16);
     ASSERT(pntr_image_get_color(screenshot, 0, 0).value == PNTR_RED.value);
     pntr_unload_image(screenshot);
-    assert_image_size("pntr_app_headless_test_2x.png", 64, 32);
-    assert_image_size("pntr_app_headless_test_00.png", 32, 16);
-    assert_image_size("pntr_app_headless_test_02.png", 32, 16);
+    assert_image_size("pntr_app_script_test_2x.png", 64, 32);
+    assert_image_size("pntr_app_script_test_00.png", 32, 16);
+    assert_image_size("pntr_app_script_test_02.png", 32, 16);
 
     // Drawing, which the script also checks with assert pixel.
-    pntr_image* drawn = pntr_load_image("pntr_app_headless_test_draw.png");
+    pntr_image* drawn = pntr_load_image("pntr_app_script_test_draw.png");
     ASSERT(drawn != NULL);
     ASSERT(drawn->width == 64 && drawn->height == 32);
     ASSERT(pntr_image_get_color(drawn, 3, 3).value == PNTR_GREEN.value);
@@ -204,11 +218,11 @@ static void Close(pntr_app* app) {
     ASSERT(textPixels > 0);
     pntr_unload_image(drawn);
 
-    fprintf(stderr, "pntr_app_headless_test: Tests passed.\n");
+    fprintf(stderr, "pntr_app_script_test: Tests passed.\n");
 }
 
 pntr_app Main(int argc, char* argv[]) {
-    const char* script = "pntr_app_headless_test.txt";
+    const char* script = "pntr_app_script_test.txt";
     size_t length = (argc > 1) ? strlen(argv[1]) : 0;
     checkResults = length >= strlen(script) && strcmp(argv[1] + length - strlen(script), script) == 0;
 
@@ -222,7 +236,8 @@ pntr_app Main(int argc, char* argv[]) {
     return (pntr_app) {
         .width = 64,
         .height = 32,
-        .title = "pntr_app_headless_test",
+        .title = "pntr_app_script_test",
+        .init = Init,
         .update = Update,
         .event = Event,
         .close = Close,

@@ -66,7 +66,7 @@ PNTR_APP_LIBRETRO
 PNTR_APP_CLI
 PNTR_APP_WEB
 PNTR_APP_ESP32
-PNTR_APP_HEADLESS
+PNTR_APP_SCRIPT
 ```
 
 ## API
@@ -156,17 +156,17 @@ cmake -B build -DPNTR_APP_BUILD_EXAMPLE_SDL=false -DPNTR_APP_BUILD_EXAMPLE_RAYLI
 cmake --build build
 ```
 
-### Headless
+### Script
 
-Define `PNTR_APP_HEADLESS` to run without a window, driven by commands from stdin or a `--script=FILE`. Frames only advance when a command asks for them, so the same commands always produce the same pixels. Use it to test with assertions and reference images, to record screenshots and GIF frames for documentation, or to let another program drive the application.
+Define `PNTR_APP_SCRIPT` to run without a window, driven by [pntr_script](https://github.com/RobLoach/pntr/blob/master/pntr_script.h) commands from stdin or a `--script=FILE`. Frames only advance when a command asks for them, so the same commands always produce the same pixels. Use it to test with assertions and reference images, to record screenshots and GIF frames for documentation, or to let another program drive the application.
 
 ``` bash
 # Commands from stdin, each replying with "ok" or "error: <reason>".
-printf 'frame 10\nkey space\nframe 5\nscreenshot out.png 2\n' | ./build/example/pntr_app_example_headless
+printf 'frame 10\nkey space\nframe 5\nscreenshot out.png 2\n' | ./build/example/pntr_app_example_script
 
 # Commands from a script, where errors say which line they're on, like "error: test.txt:5: ...".
 # Use --fail-fast to stop at the first error, and --update to save new reference images.
-./build/example/pntr_app_example_headless --fail-fast --script=test.txt
+./build/example/pntr_app_example_script --fail-fast --script=test.txt
 ```
 
 ``` bash
@@ -186,7 +186,23 @@ text 12 40 yellow Look here
 screenshot annotated.png
 ```
 
-The commands cover frames, the keyboard, the mouse, gamepads, file drops, save states, cheats, screenshots, drawing and assertions. See [pntr_app_headless.h](include/pntr_app_headless.h) for the full list.
+Along with pntr_script's drawing, image and assertion commands, the application gets commands for frames, the keyboard, the mouse, gamepads, file drops, save states and cheats. `help` lists them all, and [pntr_app_script.h](include/pntr_app_script.h) describes each one.
+
+Add the application's own commands and values with `pntr_app_script()`, which is NULL on other platforms:
+
+``` c
+static const char* get_score(pntr_script* script) {
+    return pntr_script_format(script, "%d", score);
+}
+
+bool Init(pntr_app* app) {
+    pntr_script* script = pntr_app_script(app);
+    if (script != NULL) {
+        pntr_script_add_value(script, "score", "assert score <score>", "The player's score.", get_score);
+    }
+    return true;
+}
+```
 
 ### ESP32
 
