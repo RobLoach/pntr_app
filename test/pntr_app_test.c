@@ -470,6 +470,101 @@ bool Init(pntr_app* app) {
         ASSERT(!pntr_app_gamepad_button_released(app, -1, PNTR_APP_GAMEPAD_BUTTON_A));
     }
 
+    // Quick taps: a press and release between two updates are both reported.
+    {
+        pntr_app_event e = {0};
+        e.app = app;
+        pntr_app_pre_events(app);
+
+        // Key down and back up within one frame.
+        e.key = PNTR_APP_KEY_C;
+        e.type = PNTR_APP_EVENTTYPE_KEY_DOWN;
+        pntr_app_process_event(app, &e);
+        e.type = PNTR_APP_EVENTTYPE_KEY_UP;
+        pntr_app_process_event(app, &e);
+        ASSERT(pntr_app_key_pressed(app, PNTR_APP_KEY_C));
+        ASSERT(pntr_app_key_released(app, PNTR_APP_KEY_C));
+        ASSERT(!pntr_app_key_down(app, PNTR_APP_KEY_C));
+        ASSERT(pntr_app_key_up(app, PNTR_APP_KEY_C));
+
+        // The next frame clears both.
+        pntr_app_pre_events(app);
+        ASSERT(!pntr_app_key_pressed(app, PNTR_APP_KEY_C));
+        ASSERT(!pntr_app_key_released(app, PNTR_APP_KEY_C));
+        ASSERT(!pntr_app_key_down(app, PNTR_APP_KEY_C));
+
+        // A normal press across frames still works, and a key repeat doesn't press it again.
+        e.type = PNTR_APP_EVENTTYPE_KEY_DOWN;
+        pntr_app_process_event(app, &e);
+        ASSERT(pntr_app_key_pressed(app, PNTR_APP_KEY_C));
+        ASSERT(!pntr_app_key_released(app, PNTR_APP_KEY_C));
+        pntr_app_pre_events(app);
+        pntr_app_process_event(app, &e);
+        ASSERT(pntr_app_key_down(app, PNTR_APP_KEY_C));
+        ASSERT(!pntr_app_key_pressed(app, PNTR_APP_KEY_C));
+        pntr_app_pre_events(app);
+        e.type = PNTR_APP_EVENTTYPE_KEY_UP;
+        pntr_app_process_event(app, &e);
+        ASSERT(pntr_app_key_released(app, PNTR_APP_KEY_C));
+        ASSERT(!pntr_app_key_pressed(app, PNTR_APP_KEY_C));
+
+        // An up for a key that isn't down isn't a release.
+        pntr_app_pre_events(app);
+        pntr_app_process_event(app, &e);
+        ASSERT(!pntr_app_key_released(app, PNTR_APP_KEY_C));
+
+        // Mouse button down and back up within one frame.
+        e.mouseButton = PNTR_APP_MOUSE_BUTTON_RIGHT;
+        e.type = PNTR_APP_EVENTTYPE_MOUSE_BUTTON_DOWN;
+        pntr_app_process_event(app, &e);
+        e.type = PNTR_APP_EVENTTYPE_MOUSE_BUTTON_UP;
+        pntr_app_process_event(app, &e);
+        ASSERT(pntr_app_mouse_button_pressed(app, PNTR_APP_MOUSE_BUTTON_RIGHT));
+        ASSERT(pntr_app_mouse_button_released(app, PNTR_APP_MOUSE_BUTTON_RIGHT));
+        ASSERT(!pntr_app_mouse_button_down(app, PNTR_APP_MOUSE_BUTTON_RIGHT));
+        pntr_app_pre_events(app);
+        ASSERT(!pntr_app_mouse_button_pressed(app, PNTR_APP_MOUSE_BUTTON_RIGHT));
+        ASSERT(!pntr_app_mouse_button_released(app, PNTR_APP_MOUSE_BUTTON_RIGHT));
+
+        // A repeated mouse button down doesn't press it again.
+        e.type = PNTR_APP_EVENTTYPE_MOUSE_BUTTON_DOWN;
+        pntr_app_process_event(app, &e);
+        pntr_app_pre_events(app);
+        pntr_app_process_event(app, &e);
+        ASSERT(pntr_app_mouse_button_down(app, PNTR_APP_MOUSE_BUTTON_RIGHT));
+        ASSERT(!pntr_app_mouse_button_pressed(app, PNTR_APP_MOUSE_BUTTON_RIGHT));
+        e.type = PNTR_APP_EVENTTYPE_MOUSE_BUTTON_UP;
+        pntr_app_process_event(app, &e);
+        pntr_app_pre_events(app);
+
+        // Gamepad button down and back up within one frame.
+        e.gamepad = 1;
+        e.gamepadButton = PNTR_APP_GAMEPAD_BUTTON_B;
+        e.type = PNTR_APP_EVENTTYPE_GAMEPAD_BUTTON_DOWN;
+        pntr_app_process_event(app, &e);
+        e.type = PNTR_APP_EVENTTYPE_GAMEPAD_BUTTON_UP;
+        pntr_app_process_event(app, &e);
+        ASSERT(pntr_app_gamepad_button_pressed(app, 1, PNTR_APP_GAMEPAD_BUTTON_B));
+        ASSERT(pntr_app_gamepad_button_released(app, 1, PNTR_APP_GAMEPAD_BUTTON_B));
+        ASSERT(pntr_app_gamepad_button_pressed(app, -1, PNTR_APP_GAMEPAD_BUTTON_B));
+        ASSERT(pntr_app_gamepad_button_released(app, -1, PNTR_APP_GAMEPAD_BUTTON_B));
+        ASSERT(!pntr_app_gamepad_button_down(app, 1, PNTR_APP_GAMEPAD_BUTTON_B));
+        pntr_app_pre_events(app);
+        ASSERT(!pntr_app_gamepad_button_pressed(app, 1, PNTR_APP_GAMEPAD_BUTTON_B));
+        ASSERT(!pntr_app_gamepad_button_released(app, 1, PNTR_APP_GAMEPAD_BUTTON_B));
+
+        // A repeated gamepad button down doesn't press it again.
+        e.type = PNTR_APP_EVENTTYPE_GAMEPAD_BUTTON_DOWN;
+        pntr_app_process_event(app, &e);
+        pntr_app_pre_events(app);
+        pntr_app_process_event(app, &e);
+        ASSERT(pntr_app_gamepad_button_down(app, 1, PNTR_APP_GAMEPAD_BUTTON_B));
+        ASSERT(!pntr_app_gamepad_button_pressed(app, 1, PNTR_APP_GAMEPAD_BUTTON_B));
+        e.type = PNTR_APP_EVENTTYPE_GAMEPAD_BUTTON_UP;
+        pntr_app_process_event(app, &e);
+        pntr_app_pre_events(app);
+    }
+
     // pntr_app_process_event() input bounds checking
     {
         pntr_app_event e = {0};
