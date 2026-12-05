@@ -104,9 +104,19 @@ Called once per frame before `update()`. Two jobs:
 - Return whether it is time to run an update frame. Return `false` to skip `update()` and the
   render for this iteration.
 
-`app->fps` is the requested framerate, where 0 means "as fast as possible". The SDL backend
-returns `false` until a frame's worth of nanoseconds has passed; the CLI backend does its frame
-limiting inside `_events()` with `tb_peek_event()` and simply reports `1.0f / app->fps`.
+`app->fps` is the requested framerate, where 0 means "as fast as possible". On a pass that returns
+`false`, the core's loop skips `update()` and the render, calls `PNTR_APP_WAIT` if the backend
+defines it, and goes back round to `_events()`. Without that hook the loop busy-waits, so a backend
+that returns `false` should define it. How the backends pace themselves:
+
+- RGFW returns `false` until a frame has passed, and its `PNTR_APP_WAIT` sleeps in
+  `RGFW_waitForEvent()` until the next frame is due or an event comes in.
+- raylib always returns `true`; `SetTargetFPS()` paces the loop inside `EndDrawing()`.
+- The CLI backend does its frame limiting inside `_events()` with `tb_peek_event()` and simply
+  reports `1.0f / app->fps`.
+- SDL sets `SDL_HINT_MAIN_CALLBACK_RATE` to `app->fps`, so SDL sleeps between `SDL_AppIterate()`
+  calls. It still returns `false` until a frame is due, but keeps to a schedule and lets a call
+  come in up to a quarter of a frame early, so jitter in SDL's timing doesn't drop frames.
 
 Do not update the FPS counter here. The loop calls `pntr_app_update_fps()` itself.
 
@@ -167,6 +177,7 @@ falls back to the behaviour in the last column.
 | `PNTR_APP_PLAY_SOUND` | `void (pntr_sound* sound, bool loop)` | No-op |
 | `PNTR_APP_STOP_SOUND` | `void (pntr_sound* sound)` | No-op |
 | `PNTR_APP_SET_VOLUME` | `void (pntr_sound* sound, float volume)` | No-op |
+| `PNTR_APP_WAIT` | `void (pntr_app* app)` | The core's loop busy-waits until `_update_delta_time()` returns `true` |
 | `PNTR_APP_SOUND_PLAYING` | `bool (pntr_sound* sound)` | `pntr_sound_playing()` returns `false` |
 | `PNTR_LOAD_FILE` | `unsigned char* (const char* fileName, unsigned int* bytesRead)` | pntr's own `stdio` implementation |
 | `PNTR_SAVE_FILE` | `bool (const char* fileName, const void* data, unsigned int bytesToWrite)` | pntr's own `stdio` implementation |

@@ -1162,9 +1162,17 @@ int main(int argc, char* argv[]) {
                 break;
             }
 
-            // Update callback
+            // Wait for the next frame, rather than spinning the CPU, when it's not time to update.
             updated = pntr_app_platform_update_delta_time(&app);
-            if (updated && app.update != NULL) {
+            if (!updated) {
+                #ifdef PNTR_APP_WAIT
+                    PNTR_APP_WAIT(&app);
+                #endif
+                continue;
+            }
+
+            // Update callback
+            if (app.update != NULL) {
                 pntr_app_update_fps(&app);
                 if (!app.update(&app, app.screen)) {
                     break;
