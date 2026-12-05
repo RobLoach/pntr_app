@@ -5,11 +5,15 @@ get frame
 get size
 mouse 3 4
 get mouse
-pixel 0 0 white
+assert pixel 0 0 white
+assert size 64 32
+assert size 1 2
+assert nothing
 screenshot pntr_app_headless_test_replies.png
-draw clear white
-compare pntr_app_headless_test_replies.png 0 pntr_app_headless_test_replies_diff.png
-compare pntr_app_headless_test_missing.png
+clear white
+assert image pntr_app_headless_test_replies.png 0 pntr_app_headless_test_replies_diff.png
+assert image pntr_app_headless_test_missing.png
+arc 1 2
 record no_number.png 2
 include pntr_app_headless_test_recursive.txt
 bogus

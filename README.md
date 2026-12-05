@@ -173,14 +173,19 @@ printf 'frame 10\nkey space\nframe 5\nscreenshot out.png 2\n' | ./build/example/
 frame 30
 drag 40 80 200 60 20
 hold key right 15
-pixel 0 0 #000000
-compare expected.png 2 diff.png
+type hello
+assert pixel 0 0 #000000
+assert image expected.png 2 diff.png
 record frames/%03d.png 60
-draw cursor
-screenshot cursor.png
+
+# Draw on top of the screen, then save it.
+cursor
+rect 10 10 100 20 red 2
+text 12 40 yellow Look here
+screenshot annotated.png
 ```
 
-The commands cover frames, the keyboard, the mouse, gamepads, file drops, save states, cheats, screenshots, comparisons and drawing. See [pntr_app_headless.h](include/pntr_app_headless.h) for the full list.
+The commands cover frames, the keyboard, the mouse, gamepads, file drops, save states, cheats, screenshots, drawing and assertions. See [pntr_app_headless.h](include/pntr_app_headless.h) for the full list.
 
 ### ESP32
 

@@ -16,7 +16,7 @@
  *     key <key>                          Tap a key, like "enter", "a", or "shift+down". Takes two frames.
  *     keydown <key>                      Press a key, without running a frame.
  *     keyup <key>                        Release a key, without running a frame.
- *     text <text>                        Tap a key for each character. Takes two frames per character.
+ *     type <text>                        Tap a key for each character. Takes two frames per character.
  *
  * Mouse
  *     mouse <x> <y>                      Move the mouse.
@@ -50,22 +50,32 @@
  *     screenshot <file.png> [scale]      Save the screen, optionally scaled up.
  *     record <file%03d.png> <frames>     Run the frames, saving each as a numbered screenshot.
  *     ascii [columns]                    Print the screen as ASCII art, before the reply.
- *     compare <file.png> [tolerance] [diff.png]
- *                                        Fail if the screen differs from the image by more than the
- *                                        tolerance for any color channel, optionally saving a diff.
- *                                        Run with --update to save the screen as the image instead.
- *     pixel <x> <y> <color> [tolerance]  Fail if the pixel is not the color.
  *
  * Drawing, on top of the screen until the next frame. Colors are names like "red", or "#rrggbb[aa]".
- *     draw clear <color>
- *     draw rect <x> <y> <width> <height> <color> [thickness]
- *     draw fillrect <x> <y> <width> <height> <color>
- *     draw line <x1> <y1> <x2> <y2> <color>
- *     draw circle <x> <y> <radius> <color>
- *     draw fillcircle <x> <y> <radius> <color>
- *     draw text <x> <y> <color> <text>   Uses the default font.
- *     draw image <file> <x> <y>
- *     draw cursor [color]                A mouse pointer at the mouse position.
+ * Angles are in degrees, clockwise from the right.
+ *     clear <color>
+ *     pixel <x> <y> <color>
+ *     rect <x> <y> <width> <height> <color> [thickness]
+ *     fillrect <x> <y> <width> <height> <color>
+ *     line <x1> <y1> <x2> <y2> <color> [thickness]
+ *     polyline <color> [thickness] <x1> <y1> <x2> <y2> ...
+ *     circle <x> <y> <radius> <color>
+ *     fillcircle <x> <y> <radius> <color>
+ *     arc <x> <y> <radius> <start> <end> <color> [thickness]
+ *     text <x> <y> <color> <text>        Uses the default font.
+ *     image <file> <x> <y>
+ *     cursor [color]                     A mouse pointer at the mouse position.
+ *
+ * Assertions, which fail with what was found instead.
+ *     assert image <file.png> [tolerance] [diff.png]
+ *                                        The screen matches the image, within the tolerance for each
+ *                                        color channel, optionally saving a diff of what's different.
+ *                                        Run with --update to save the screen as the image instead.
+ *     assert pixel <x> <y> <color> [tolerance]
+ *     assert mouse <x> <y>
+ *     assert size <width> <height>
+ *     assert fps <fps>
+ *     assert frame <frame>
  *
  * Script
  *     include <file>                     Run the commands in another file.
@@ -103,6 +113,13 @@
      * The longest command line that can be read.
      */
     #define PNTR_APP_HEADLESS_LINE_LENGTH 1024
+#endif
+
+#ifndef PNTR_APP_HEADLESS_MAX_ARGS
+    /**
+     * The most arguments a command can take, like the points of a polyline.
+     */
+    #define PNTR_APP_HEADLESS_MAX_ARGS 64
 #endif
 
 #ifndef PNTR_APP_HEADLESS_MAX_INCLUDE_DEPTH
@@ -615,58 +632,112 @@ static int pntr_app_headless_compare(pntr_app* app, const char* fileName, int to
     return different;
 }
 
-static const char* pntr_app_headless_draw(pntr_app* app, char** args, int count, const char* raw) {
+/**
+ * Returned by pntr_app_headless_draw() when the command isn't a drawing command.
+ */
+static const char PNTR_APP_HEADLESS_NOT_DRAWN[] = "not a drawing command";
+
+/**
+ * Runs a drawing command, which draws on top of the screen until the next frame.
+ *
+ * @return NULL on success, the reason it failed, or PNTR_APP_HEADLESS_NOT_DRAWN.
+ */
+static const char* pntr_app_headless_draw(pntr_app* app, const char* command, char** args, int count, const char* raw) {
     pntr_app_headless_platform* platform = (pntr_app_headless_platform*)app->platform;
     pntr_image* screen = app->screen;
-    const char* shape = count > 0 ? args[0] : "";
     pntr_color color;
 
-    if (strcmp(shape, "clear") == 0) {
-        if (count < 2 || !pntr_app_headless_color(args[1], &color)) {
-            return "usage: draw clear <color>";
+    if (strcmp(command, "clear") == 0) {
+        if (count < 1 || !pntr_app_headless_color(args[0], &color)) {
+            return "usage: clear <color>";
         }
         pntr_clear_background(screen, color);
         return NULL;
     }
 
-    if (strcmp(shape, "rect") == 0 || strcmp(shape, "fillrect") == 0) {
-        if (count < 6 || !pntr_app_headless_color(args[5], &color)) {
-            return "usage: draw rect <x> <y> <width> <height> <color> [thickness]";
+    if (strcmp(command, "pixel") == 0) {
+        if (count < 3 || !pntr_app_headless_color(args[2], &color)) {
+            return "usage: pixel <x> <y> <color>";
         }
-        int x = atoi(args[1]), y = atoi(args[2]), width = atoi(args[3]), height = atoi(args[4]);
-        if (shape[0] == 'f') {
+        pntr_draw_point(screen, atoi(args[0]), atoi(args[1]), color);
+        return NULL;
+    }
+
+    if (strcmp(command, "rect") == 0 || strcmp(command, "fillrect") == 0) {
+        if (count < 5 || !pntr_app_headless_color(args[4], &color)) {
+            return "usage: rect <x> <y> <width> <height> <color> [thickness]";
+        }
+        int x = atoi(args[0]), y = atoi(args[1]), width = atoi(args[2]), height = atoi(args[3]);
+        if (command[0] == 'f') {
             pntr_draw_rectangle_fill(screen, x, y, width, height, color);
         }
         else {
-            pntr_draw_rectangle_thick(screen, x, y, width, height, count > 6 ? atoi(args[6]) : 1, color);
+            pntr_draw_rectangle_thick(screen, x, y, width, height, count > 5 ? atoi(args[5]) : 1, color);
         }
         return NULL;
     }
 
-    if (strcmp(shape, "line") == 0) {
-        if (count < 6 || !pntr_app_headless_color(args[5], &color)) {
-            return "usage: draw line <x1> <y1> <x2> <y2> <color>";
-        }
-        pntr_draw_line(screen, atoi(args[1]), atoi(args[2]), atoi(args[3]), atoi(args[4]), color);
-        return NULL;
-    }
-
-    if (strcmp(shape, "circle") == 0 || strcmp(shape, "fillcircle") == 0) {
+    if (strcmp(command, "line") == 0) {
         if (count < 5 || !pntr_app_headless_color(args[4], &color)) {
-            return "usage: draw circle <x> <y> <radius> <color>";
+            return "usage: line <x1> <y1> <x2> <y2> <color> [thickness]";
         }
-        if (shape[0] == 'f') {
-            pntr_draw_circle_fill(screen, atoi(args[1]), atoi(args[2]), atoi(args[3]), color);
+        pntr_draw_line_thick(screen, atoi(args[0]), atoi(args[1]), atoi(args[2]), atoi(args[3]), count > 5 ? atoi(args[5]) : 1, color);
+        return NULL;
+    }
+
+    if (strcmp(command, "circle") == 0 || strcmp(command, "fillcircle") == 0) {
+        if (count < 4 || !pntr_app_headless_color(args[3], &color)) {
+            return "usage: circle <x> <y> <radius> <color>";
+        }
+        if (command[0] == 'f') {
+            pntr_draw_circle_fill(screen, atoi(args[0]), atoi(args[1]), atoi(args[2]), color);
         }
         else {
-            pntr_draw_circle(screen, atoi(args[1]), atoi(args[2]), atoi(args[3]), color);
+            pntr_draw_circle(screen, atoi(args[0]), atoi(args[1]), atoi(args[2]), color);
         }
         return NULL;
     }
 
-    if (strcmp(shape, "text") == 0) {
-        if (count < 5 || !pntr_app_headless_color(args[3], &color)) {
-            return "usage: draw text <x> <y> <color> <text>";
+    if (strcmp(command, "arc") == 0) {
+        if (count < 6 || !pntr_app_headless_color(args[5], &color)) {
+            return "usage: arc <x> <y> <radius> <start> <end> <color> [thickness]";
+        }
+        float radius = (float)atof(args[2]);
+        float start = (float)atof(args[3]);
+        float end = (float)atof(args[4]);
+
+        // About one segment per two pixels along the arc. pntr stops a segment short of the end
+        // angle, so one more segment is added past it.
+        float sweep = (end > start) ? end - start : start - end;
+        int segments = (int)(radius * sweep * 3.14159265f / 180.0f / 2.0f) + 4;
+        float step = (end - start) / (float)segments;
+        pntr_draw_arc_thick(screen, atoi(args[0]), atoi(args[1]), radius, start, end + step, segments + 1, count > 6 ? atoi(args[6]) : 1, color);
+        return NULL;
+    }
+
+    if (strcmp(command, "polyline") == 0) {
+        // The color, then an optional thickness, then pairs of points.
+        if (count < 1 || !pntr_app_headless_color(args[0], &color)) {
+            return "usage: polyline <color> [thickness] <x1> <y1> <x2> <y2> ...";
+        }
+        int first = (count % 2 == 0) ? 2 : 1;
+        int thickness = (first == 2) ? atoi(args[1]) : 1;
+        int points = (count - first) / 2;
+        if (points < 2) {
+            return "usage: polyline <color> [thickness] <x1> <y1> <x2> <y2> ...";
+        }
+        pntr_vector vectors[PNTR_APP_HEADLESS_MAX_ARGS / 2];
+        for (int i = 0; i < points; i++) {
+            vectors[i].x = atoi(args[first + i * 2]);
+            vectors[i].y = atoi(args[first + i * 2 + 1]);
+        }
+        pntr_draw_polyline_thick(screen, vectors, points, thickness, color);
+        return NULL;
+    }
+
+    if (strcmp(command, "text") == 0) {
+        if (count < 4 || !pntr_app_headless_color(args[2], &color)) {
+            return "usage: text <x> <y> <color> <text>";
         }
         if (platform->font == NULL) {
             platform->font = pntr_load_font_default();
@@ -674,27 +745,27 @@ static const char* pntr_app_headless_draw(pntr_app* app, char** args, int count,
                 return "no default font, define PNTR_ENABLE_DEFAULT_FONT";
             }
         }
-        pntr_draw_text(screen, platform->font, pntr_app_headless_text_after(raw, 4), atoi(args[1]), atoi(args[2]), color);
+        pntr_draw_text(screen, platform->font, pntr_app_headless_text_after(raw, 3), atoi(args[0]), atoi(args[1]), color);
         return NULL;
     }
 
-    if (strcmp(shape, "image") == 0) {
-        if (count < 4) {
-            return "usage: draw image <file> <x> <y>";
+    if (strcmp(command, "image") == 0) {
+        if (count < 3) {
+            return "usage: image <file> <x> <y>";
         }
-        pntr_image* image = pntr_load_image(args[1]);
+        pntr_image* image = pntr_load_image(args[0]);
         if (image == NULL) {
             return "could not load the image";
         }
-        pntr_draw_image(screen, image, atoi(args[2]), atoi(args[3]));
+        pntr_draw_image(screen, image, atoi(args[1]), atoi(args[2]));
         pntr_unload_image(image);
         return NULL;
     }
 
-    if (strcmp(shape, "cursor") == 0) {
+    if (strcmp(command, "cursor") == 0) {
         color = PNTR_WHITE;
-        if (count > 1 && !pntr_app_headless_color(args[1], &color)) {
-            return "usage: draw cursor [color]";
+        if (count > 0 && !pntr_app_headless_color(args[0], &color)) {
+            return "usage: cursor [color]";
         }
         // An arrow pointing up and to the left, with a dark outline so it shows on any background.
         int x = (int)app->mouseX, y = (int)app->mouseY;
@@ -705,7 +776,91 @@ static const char* pntr_app_headless_draw(pntr_app* app, char** args, int count,
         return NULL;
     }
 
-    return "unknown shape, use clear, rect, fillrect, line, circle, fillcircle, text, image or cursor";
+    return PNTR_APP_HEADLESS_NOT_DRAWN;
+}
+
+/**
+ * Writes a value about the application, as used by get and assert.
+ *
+ * @return False if the name isn't known.
+ */
+static bool pntr_app_headless_get(pntr_app* app, const char* name, char* out, size_t size) {
+    pntr_app_headless_platform* platform = (pntr_app_headless_platform*)app->platform;
+    if (strcmp(name, "mouse") == 0) {
+        snprintf(out, size, "%d %d", (int)app->mouseX, (int)app->mouseY);
+    }
+    else if (strcmp(name, "size") == 0) {
+        snprintf(out, size, "%d %d", app->width, app->height);
+    }
+    else if (strcmp(name, "fps") == 0) {
+        snprintf(out, size, "%d", app->fps);
+    }
+    else if (strcmp(name, "frame") == 0) {
+        snprintf(out, size, "%d", platform->frame);
+    }
+    else {
+        return false;
+    }
+    return true;
+}
+
+/**
+ * Checks the screen or the application's state, failing with what was found instead.
+ */
+static const char* pntr_app_headless_assert(pntr_app* app, char** args, int count, char* reply, size_t replySize) {
+    pntr_app_headless_platform* platform = (pntr_app_headless_platform*)app->platform;
+    const char* name = (count > 0) ? args[0] : "";
+
+    if (strcmp(name, "image") == 0) {
+        if (count < 2) {
+            return "usage: assert image <file.png> [tolerance] [diff.png]";
+        }
+        if (platform->update) {
+            return pntr_save_image(app->screen, args[1]) ? NULL : "could not save the image";
+        }
+        int different = pntr_app_headless_compare(app, args[1], (count > 2) ? atoi(args[2]) : 0, args[3]);
+        if (different < 0) {
+            return "could not load the image, or it's a different size";
+        }
+        if (different > 0) {
+            snprintf(reply, replySize, "%d pixels differ", different);
+            return reply;
+        }
+        return NULL;
+    }
+
+    if (strcmp(name, "pixel") == 0) {
+        pntr_color expected;
+        if (count < 4 || !pntr_app_headless_color(args[3], &expected)) {
+            return "usage: assert pixel <x> <y> <color> [tolerance]";
+        }
+        int x = atoi(args[1]), y = atoi(args[2]);
+        if (x < 0 || y < 0 || x >= app->screen->width || y >= app->screen->height) {
+            return "pixel is outside of the screen";
+        }
+        pntr_color actual = pntr_image_get_color(app->screen, x, y);
+        if (!pntr_app_headless_colors_match(actual, expected, (count > 4) ? atoi(args[4]) : 0)) {
+            snprintf(reply, replySize, "pixel is #%02x%02x%02x%02x", actual.rgba.r, actual.rgba.g, actual.rgba.b, actual.rgba.a);
+            return reply;
+        }
+        return NULL;
+    }
+
+    // Values from get, compared word by word.
+    char actual[64];
+    if (!pntr_app_headless_get(app, name, actual, sizeof(actual))) {
+        return "unknown assertion, use image, pixel, mouse, size, fps or frame";
+    }
+    char expected[64] = {0};
+    for (int i = 1; i < count; i++) {
+        size_t length = strlen(expected);
+        snprintf(expected + length, sizeof(expected) - length, (i > 1) ? " %s" : "%s", args[i]);
+    }
+    if (strcmp(actual, expected) != 0) {
+        snprintf(reply, replySize, "%s is %s", name, actual);
+        return reply;
+    }
+    return NULL;
 }
 
 static bool pntr_app_headless_run(pntr_app* app, FILE* input);
@@ -725,13 +880,13 @@ static const char* pntr_app_headless_command(pntr_app* app, char* line, char* re
     snprintf(raw, sizeof(raw), "%s", pntr_app_headless_text_after(line, 1));
 
     char* command = strtok(line, " \t");
-    char* args[16];
+    char* args[PNTR_APP_HEADLESS_MAX_ARGS];
     int count = 0;
     char* arg;
-    while (count < 16 && (arg = strtok(NULL, " \t")) != NULL) {
+    while (count < PNTR_APP_HEADLESS_MAX_ARGS && (arg = strtok(NULL, " \t")) != NULL) {
         args[count++] = arg;
     }
-    for (int i = count; i < 16; i++) {
+    for (int i = count; i < PNTR_APP_HEADLESS_MAX_ARGS; i++) {
         args[i] = NULL;
     }
 
@@ -772,7 +927,7 @@ static const char* pntr_app_headless_command(pntr_app* app, char* line, char* re
         return NULL;
     }
 
-    if (strcmp(command, "text") == 0) {
+    if (strcmp(command, "type") == 0) {
         if (raw[0] == '\0') {
             return "missing text";
         }
@@ -1023,43 +1178,8 @@ static const char* pntr_app_headless_command(pntr_app* app, char* line, char* re
         return pntr_app_headless_ascii(app, columns) ? NULL : "could not convert the screen";
     }
 
-    if (strcmp(command, "compare") == 0) {
-        if (count < 1) {
-            return "usage: compare <file.png> [tolerance] [diff.png]";
-        }
-        if (platform->update) {
-            return pntr_save_image(app->screen, args[0]) ? NULL : "could not save the image";
-        }
-        int different = pntr_app_headless_compare(app, args[0], (count > 1) ? atoi(args[1]) : 0, args[2]);
-        if (different < 0) {
-            return "could not load the image, or it's a different size";
-        }
-        if (different > 0) {
-            snprintf(reply, replySize, "%d pixels differ", different);
-            return reply;
-        }
-        return NULL;
-    }
-
-    if (strcmp(command, "pixel") == 0) {
-        pntr_color expected;
-        if (count < 3 || !pntr_app_headless_color(args[2], &expected)) {
-            return "usage: pixel <x> <y> <color> [tolerance]";
-        }
-        int x = atoi(args[0]), y = atoi(args[1]);
-        if (x < 0 || y < 0 || x >= app->screen->width || y >= app->screen->height) {
-            return "pixel is outside of the screen";
-        }
-        pntr_color actual = pntr_image_get_color(app->screen, x, y);
-        if (!pntr_app_headless_colors_match(actual, expected, (count > 3) ? atoi(args[3]) : 0)) {
-            snprintf(reply, replySize, "pixel is #%02x%02x%02x%02x", actual.rgba.r, actual.rgba.g, actual.rgba.b, actual.rgba.a);
-            return reply;
-        }
-        return NULL;
-    }
-
-    if (strcmp(command, "draw") == 0) {
-        return pntr_app_headless_draw(app, args, count, raw);
+    if (strcmp(command, "assert") == 0) {
+        return pntr_app_headless_assert(app, args, count, reply, replySize);
     }
 
     // Script
@@ -1087,23 +1207,7 @@ static const char* pntr_app_headless_command(pntr_app* app, char* line, char* re
     }
 
     if (strcmp(command, "get") == 0) {
-        const char* name = (count > 0) ? args[0] : "";
-        if (strcmp(name, "mouse") == 0) {
-            snprintf(reply, replySize, "%d %d", (int)app->mouseX, (int)app->mouseY);
-        }
-        else if (strcmp(name, "size") == 0) {
-            snprintf(reply, replySize, "%d %d", app->width, app->height);
-        }
-        else if (strcmp(name, "fps") == 0) {
-            snprintf(reply, replySize, "%d", app->fps);
-        }
-        else if (strcmp(name, "frame") == 0) {
-            snprintf(reply, replySize, "%d", platform->frame);
-        }
-        else {
-            return "unknown value, use mouse, size, fps or frame";
-        }
-        return NULL;
+        return pntr_app_headless_get(app, (count > 0) ? args[0] : "", reply, replySize) ? NULL : "unknown value, use mouse, size, fps or frame";
     }
 
     if (strcmp(command, "seed") == 0) {
@@ -1128,7 +1232,9 @@ static const char* pntr_app_headless_command(pntr_app* app, char* line, char* re
         return NULL;
     }
 
-    return "unknown command";
+    // Drawing
+    const char* drawn = pntr_app_headless_draw(app, command, args, count, raw);
+    return (drawn != PNTR_APP_HEADLESS_NOT_DRAWN) ? drawn : "unknown command";
 }
 
 /**

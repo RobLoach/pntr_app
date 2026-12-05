@@ -4,7 +4,7 @@
 frame 3
 key a
 key shift+down
-text Hi 2
+type Hi 2
 click 10 5 right
 wheel -1
 gamepad start 1
@@ -37,24 +37,36 @@ size 32 16
 frame
 screenshot pntr_app_headless_test.png
 screenshot pntr_app_headless_test_2x.png 2
-pixel 0 0 #e62937
-compare pntr_app_headless_test.png
+assert pixel 0 0 #e62937
+assert image pntr_app_headless_test.png
+assert size 32 16
+assert mouse 20 10
+assert fps 30
 record pntr_app_headless_test_%02d.png 3
 ascii 16
 
-# Drawing
-draw image pntr_app_headless_test.png 0 0
-draw rect 0 0 32 16 white
-draw fillrect 2 2 4 4 green
-draw line 0 15 31 15 blue
-draw circle 26 8 3 yellow
-draw fillcircle 26 8 1 orange
-draw text 8 4 white Hi
-draw cursor
+# Drawing, on a larger screen
+size 64 32
+image pntr_app_headless_test.png 0 0
+rect 0 0 32 16 white
+fillrect 2 2 4 4 green
+line 0 15 31 15 blue 2
+circle 26 8 3 yellow
+fillcircle 26 8 1 orange
+text 8 4 white Hi
+pixel 34 3 yellow
+arc 48 20 8 0 180 purple
+polyline pink 2 40 2 60 2 60 10
+cursor
+assert pixel 3 3 green
+assert pixel 34 3 yellow
+assert pixel 48 28 purple
+assert pixel 60 6 pink
 screenshot pntr_app_headless_test_draw.png
 
 # Script
 include pntr_app_headless_test_include.txt
+assert frame 103
 echo done
 quit
 

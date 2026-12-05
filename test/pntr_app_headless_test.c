@@ -148,7 +148,7 @@ static void Close(pntr_app* app) {
     // frame 3, key a, key shift+down, text "Hi 2", click, gamepad, frame, frame, hold key,
     // hold gamepad, drag, seconds 0.5 at 60 fps, seconds 1 at 30 fps, frame, record, include
     ASSERT(frames == 3 + 2 + 2 + 4 * 2 + 2 + 2 + 1 + 1 + 6 + 4 + 6 + 30 + 30 + 1 + 3 + 2);
-    ASSERT(strcmp(typed, "aHi 2bc") == 0);
+    ASSERT(strcmp(typed, "aHi 2bc") == 0); // key a, type Hi 2, keydown b, hold key c
     ASSERT(shiftDownCount == 1);
     ASSERT(rightClickCount == 1);
     ASSERT(wheel == -1);
@@ -185,9 +185,10 @@ static void Close(pntr_app* app) {
     assert_image_size("pntr_app_headless_test_00.png", 32, 16);
     assert_image_size("pntr_app_headless_test_02.png", 32, 16);
 
-    // Drawing
+    // Drawing, which the script also checks with assert pixel.
     pntr_image* drawn = pntr_load_image("pntr_app_headless_test_draw.png");
     ASSERT(drawn != NULL);
+    ASSERT(drawn->width == 64 && drawn->height == 32);
     ASSERT(pntr_image_get_color(drawn, 3, 3).value == PNTR_GREEN.value);
     ASSERT(pntr_image_get_color(drawn, 31, 0).value == PNTR_WHITE.value);
 
