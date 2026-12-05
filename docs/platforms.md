@@ -246,10 +246,16 @@ forever, so the SDL backend keeps its own slot table and translates with
 
 ### One `pntr_app_pre_events()` per frame
 
-`pntr_app_pre_events()` rolls the current input state into the "previous frame" state. Without it
-`pntr_app_key_pressed()`, `pntr_app_key_released()`, `pntr_app_gamepad_button_pressed()`,
-`pntr_app_mouse_button_pressed()` and the mouse wheel never reset, so a single press reads as held
-forever.
+`pntr_app_pre_events()` clears the per-frame input state. Without it `pntr_app_key_pressed()`,
+`pntr_app_key_released()`, `pntr_app_gamepad_button_pressed()`, `pntr_app_mouse_button_pressed()`
+and the mouse wheel never reset, so a single press reads as held forever.
+
+Presses and releases are recorded by `pntr_app_process_event()` as the events arrive, rather than
+by comparing this frame's state with the last one. So a key, mouse button or gamepad button that
+goes down and back up between two `update()` calls (a quick tap, or synthetic input) still reports
+both `*_pressed()` and `*_released()` for that update, while `*_down()` is already false. A
+`KEY_DOWN` for a key that is already down (a key repeat) doesn't report another press, and an up
+event for something that isn't down doesn't report a release.
 
 It must run exactly once per frame, and only after `update()` has seen the input. Loops that go
 round more often than they call `update()` skip it on those passes, or a press that lands on one

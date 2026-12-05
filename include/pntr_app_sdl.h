@@ -113,6 +113,7 @@ void pntr_app_sdl_gamepad_remove(pntr_app* app, SDL_JoystickID which) {
     pntr_app_sdl_platform* platform = (pntr_app_sdl_platform*)app->platform;
     SDL_CloseGamepad(platform->gameControllers[gamepad]);
     platform->gameControllers[gamepad] = NULL;
+    app->gamepadButtonReleased[gamepad] |= app->gamepadButtonState[gamepad];
     app->gamepadButtonState[gamepad] = 0;
 }
 

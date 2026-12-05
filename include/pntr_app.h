@@ -437,14 +437,20 @@ struct pntr_app {
 
     // Input state
 
+    // Input edges (the *Pressed and *Released state) are recorded as the events arrive, and
+    // cleared in pntr_app_pre_events(). A press and release that both land between two update()
+    // calls is then reported as both pressed and released for that update, while down is false.
+
     // Keyboard
     bool keysChanged;
     bool keysDown[PNTR_APP_KEY_LAST];
-    bool keysDownLast[PNTR_APP_KEY_LAST];
+    bool keysPressed[PNTR_APP_KEY_LAST];
+    bool keysReleased[PNTR_APP_KEY_LAST];
 
     // Gamepad
     int gamepadButtonState[PNTR_APP_MAX_GAMEPADS];
-    int gamepadButtonStatePrevious[PNTR_APP_MAX_GAMEPADS];
+    int gamepadButtonPressed[PNTR_APP_MAX_GAMEPADS];
+    int gamepadButtonReleased[PNTR_APP_MAX_GAMEPADS];
 
     // Mouse
     float mouseX;
@@ -456,7 +462,8 @@ struct pntr_app {
     bool mouseWheelChanged;
     bool mouseChanged;
     bool mouseButtonsDown[PNTR_APP_MOUSE_BUTTON_LAST];
-    bool mouseButtonsDownLast[PNTR_APP_MOUSE_BUTTON_LAST];
+    bool mouseButtonsPressed[PNTR_APP_MOUSE_BUTTON_LAST];
+    bool mouseButtonsReleased[PNTR_APP_MOUSE_BUTTON_LAST];
     bool mouseButtonsChanged;
 
     // Command Line Arguments
@@ -1106,10 +1113,9 @@ void pntr_app_emscripten_update_loop(void* application) {
             }
         }
 
-        // Roll the input state over for the next frame, now that update() has had a chance to
-        // see it. Rolling over before the events, the way the platforms that poll their input
-        // do, would snapshot the same frame's keys into keysDownLast and hide every edge, so
-        // pntr_app_key_pressed() and pntr_app_key_released() would never report anything.
+        // Clear the input edges for the next frame, now that update() has had a chance to see
+        // them. The browser delivers its input events between frames, so clearing at the top of
+        // the loop would wipe the presses and releases update() hasn't seen yet.
         //
         // This has to stay inside the delta time check: on the frames it skips, update() never
         // ran, so rolling over would discard an edge the application hasn't seen yet.
@@ -1440,20 +1446,34 @@ PNTR_APP_API void pntr_app_process_event(pntr_app* app, pntr_app_event* event) {
     }
 
     switch (event->type) {
+        // Edges are only recorded when the state actually changes, so a key repeat (a KEY_DOWN
+        // for a key that is already down) doesn't report another press.
         case PNTR_APP_EVENTTYPE_KEY_DOWN:
+            if (!app->keysDown[event->key]) {
+                app->keysPressed[event->key] = true;
+            }
             app->keysDown[event->key] = true;
             app->keysChanged = true;
             break;
         case PNTR_APP_EVENTTYPE_KEY_UP:
+            if (app->keysDown[event->key]) {
+                app->keysReleased[event->key] = true;
+            }
             app->keysDown[event->key] = false;
             app->keysChanged = true;
             break;
-        case PNTR_APP_EVENTTYPE_GAMEPAD_BUTTON_DOWN:
-            app->gamepadButtonState[event->gamepad] |= PNTR_APP_GAMEPAD_BUTTON_FLAG(event->gamepadButton);
+        case PNTR_APP_EVENTTYPE_GAMEPAD_BUTTON_DOWN: {
+            int flag = PNTR_APP_GAMEPAD_BUTTON_FLAG(event->gamepadButton);
+            app->gamepadButtonPressed[event->gamepad] |= flag & ~app->gamepadButtonState[event->gamepad];
+            app->gamepadButtonState[event->gamepad] |= flag;
             break;
-        case PNTR_APP_EVENTTYPE_GAMEPAD_BUTTON_UP:
-            app->gamepadButtonState[event->gamepad] &= ~PNTR_APP_GAMEPAD_BUTTON_FLAG(event->gamepadButton);
+        }
+        case PNTR_APP_EVENTTYPE_GAMEPAD_BUTTON_UP: {
+            int flag = PNTR_APP_GAMEPAD_BUTTON_FLAG(event->gamepadButton);
+            app->gamepadButtonReleased[event->gamepad] |= flag & app->gamepadButtonState[event->gamepad];
+            app->gamepadButtonState[event->gamepad] &= ~flag;
             break;
+        }
         case PNTR_APP_EVENTTYPE_MOUSE_MOVE:
             // Passing in a delta change means we're acting on mouse move rather than position.
             if (event->mouseDeltaX != 0 || event->mouseDeltaY != 0) {
@@ -1499,12 +1519,18 @@ PNTR_APP_API void pntr_app_process_event(pntr_app* app, pntr_app_event* event) {
             event->mouseY = app->mouseY;
             break;
         case PNTR_APP_EVENTTYPE_MOUSE_BUTTON_DOWN:
+            if (!app->mouseButtonsDown[event->mouseButton]) {
+                app->mouseButtonsPressed[event->mouseButton] = true;
+            }
             app->mouseButtonsDown[event->mouseButton] = true;
             app->mouseButtonsChanged = true;
             event->mouseX = app->mouseX;
             event->mouseY = app->mouseY;
             break;
         case PNTR_APP_EVENTTYPE_MOUSE_BUTTON_UP:
+            if (app->mouseButtonsDown[event->mouseButton]) {
+                app->mouseButtonsReleased[event->mouseButton] = true;
+            }
             app->mouseButtonsDown[event->mouseButton] = false;
             app->mouseButtonsChanged = true;
             event->mouseX = app->mouseX;
@@ -1522,15 +1548,17 @@ PNTR_APP_API void pntr_app_process_event(pntr_app* app, pntr_app_event* event) {
 
 PNTR_APP_API void pntr_app_pre_events(pntr_app* app) {
     if (app->keysChanged) {
-        // Move the active keys to the last keys.
+        // Clear the key presses and releases that the last update() saw.
         for (int i = PNTR_APP_KEY_FIRST; i < PNTR_APP_KEY_LAST; i++) {
-            app->keysDownLast[i] = app->keysDown[i];
+            app->keysPressed[i] = false;
+            app->keysReleased[i] = false;
         }
         app->keysChanged = false;
     }
 
     for (int i = 0; i < PNTR_APP_MAX_GAMEPADS; i++) {
-        app->gamepadButtonStatePrevious[i] = app->gamepadButtonState[i];
+        app->gamepadButtonPressed[i] = 0;
+        app->gamepadButtonReleased[i] = 0;
     }
 
     if (app->mouseWheelChanged) {
@@ -1541,7 +1569,8 @@ PNTR_APP_API void pntr_app_pre_events(pntr_app* app) {
 
     if (app->mouseButtonsChanged) {
         for (int i = PNTR_APP_MOUSE_BUTTON_FIRST; i < PNTR_APP_MOUSE_BUTTON_LAST; i++) {
-            app->mouseButtonsDownLast[i] = app->mouseButtonsDown[i];
+            app->mouseButtonsPressed[i] = false;
+            app->mouseButtonsReleased[i] = false;
         }
         app->mouseButtonsChanged = false;
     }
@@ -1554,7 +1583,7 @@ PNTR_APP_API void pntr_app_pre_events(pntr_app* app) {
 }
 
 PNTR_APP_API bool pntr_app_key_pressed(pntr_app* app, pntr_app_key key) {
-    return app->keysDown[key] && !app->keysDownLast[key];
+    return app->keysPressed[key];
 }
 
 PNTR_APP_API bool pntr_app_key_down(pntr_app* app, pntr_app_key key) {
@@ -1562,7 +1591,7 @@ PNTR_APP_API bool pntr_app_key_down(pntr_app* app, pntr_app_key key) {
 }
 
 PNTR_APP_API bool pntr_app_key_released(pntr_app* app, pntr_app_key key) {
-    return !app->keysDown[key] && app->keysDownLast[key];
+    return app->keysReleased[key];
 }
 
 PNTR_APP_API bool pntr_app_key_up(pntr_app* app, pntr_app_key key) {
@@ -1585,8 +1614,7 @@ PNTR_APP_API bool pntr_app_gamepad_button_pressed(pntr_app* app, int gamepad, pn
 
     if (gamepad < 0) {
         for (int i = 0; i < PNTR_APP_MAX_GAMEPADS; i++) {
-            if ((app->gamepadButtonStatePrevious[i] & PNTR_APP_GAMEPAD_BUTTON_FLAG(button)) == 0 &&
-			    (app->gamepadButtonState[i] & PNTR_APP_GAMEPAD_BUTTON_FLAG(button)) != 0) {
+            if ((app->gamepadButtonPressed[i] & PNTR_APP_GAMEPAD_BUTTON_FLAG(button)) != 0) {
                 return true;
             }
         }
@@ -1598,8 +1626,7 @@ PNTR_APP_API bool pntr_app_gamepad_button_pressed(pntr_app* app, int gamepad, pn
         return false;
     }
 
-    return ((app->gamepadButtonStatePrevious[gamepad] & PNTR_APP_GAMEPAD_BUTTON_FLAG(button)) == 0 &&
-			(app->gamepadButtonState[gamepad] & PNTR_APP_GAMEPAD_BUTTON_FLAG(button)) != 0);
+    return (app->gamepadButtonPressed[gamepad] & PNTR_APP_GAMEPAD_BUTTON_FLAG(button)) != 0;
 }
 
 /**
@@ -1649,8 +1676,7 @@ PNTR_APP_API bool pntr_app_gamepad_button_released(pntr_app* app, int gamepad, p
 
     if (gamepad < 0) {
         for (int i = 0; i < PNTR_APP_MAX_GAMEPADS; i++) {
-            if ((app->gamepadButtonState[i] & PNTR_APP_GAMEPAD_BUTTON_FLAG(button)) == 0 &&
-			    (app->gamepadButtonStatePrevious[i] & PNTR_APP_GAMEPAD_BUTTON_FLAG(button)) != 0) {
+            if ((app->gamepadButtonReleased[i] & PNTR_APP_GAMEPAD_BUTTON_FLAG(button)) != 0) {
                 return true;
             }
         }
@@ -1662,8 +1688,7 @@ PNTR_APP_API bool pntr_app_gamepad_button_released(pntr_app* app, int gamepad, p
         return false;
     }
 
-    return ((app->gamepadButtonState[gamepad] & PNTR_APP_GAMEPAD_BUTTON_FLAG(button)) == 0 &&
-			(app->gamepadButtonStatePrevious[gamepad] & PNTR_APP_GAMEPAD_BUTTON_FLAG(button)) != 0);
+    return (app->gamepadButtonReleased[gamepad] & PNTR_APP_GAMEPAD_BUTTON_FLAG(button)) != 0;
 }
 
 PNTR_APP_API float pntr_app_mouse_x(pntr_app* app) {
@@ -1691,7 +1716,7 @@ PNTR_APP_API int pntr_app_mouse_wheel_x(pntr_app* app) {
 }
 
 PNTR_APP_API bool pntr_app_mouse_button_pressed(pntr_app* app, pntr_app_mouse_button button) {
-    return app->mouseButtonsDown[button] && !app->mouseButtonsDownLast[button];
+    return app->mouseButtonsPressed[button];
 }
 
 PNTR_APP_API bool pntr_app_mouse_button_down(pntr_app* app, pntr_app_mouse_button button) {
@@ -1699,7 +1724,7 @@ PNTR_APP_API bool pntr_app_mouse_button_down(pntr_app* app, pntr_app_mouse_butto
 }
 
 PNTR_APP_API bool pntr_app_mouse_button_released(pntr_app* app, pntr_app_mouse_button button) {
-    return !app->mouseButtonsDown[button] && app->mouseButtonsDownLast[button];
+    return app->mouseButtonsReleased[button];
 }
 PNTR_APP_API bool pntr_app_mouse_button_up(pntr_app* app, pntr_app_mouse_button button) {
     return !pntr_app_mouse_button_down(app, button);
