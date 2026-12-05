@@ -1774,10 +1774,11 @@ PNTR_APP_API bool pntr_app_set_size(pntr_app* app, int width, int height) {
         return false;
     }
 
-    // Swap the buffers
-    pntr_image* oldScreen = app->screen;
-    app->screen = new_screen;
-    pntr_unload_image(oldScreen);
+    // Swap the buffers in place, so that the screen pointer update() was given stays valid.
+    pntr_image oldScreen = *app->screen;
+    *app->screen = *new_screen;
+    *new_screen = oldScreen;
+    pntr_unload_image(new_screen);
     app->width = app->screen->width;
     app->height = app->screen->height;
 
