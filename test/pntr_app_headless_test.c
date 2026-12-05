@@ -1,6 +1,7 @@
-// Runs with the commands in pntr_app_headless_test.txt, and checks the input they pushed.
+// Runs with the commands in pntr_app_headless_test.txt, and checks what they did.
 #define PNTR_APP_IMPLEMENTATION
 #define PNTR_APP_HEADLESS
+#define PNTR_ENABLE_DEFAULT_FONT
 #include "pntr_app.h"
 
 #include <stdio.h> // fprintf
@@ -23,9 +24,27 @@ static int wheel = 0;
 static int startCount = 0;
 static int heldFrames = 0;
 static int releasedCount = 0;
+static int gamepadHeldFrames = 0;
+static int dragFrames = 0;
+static float dragStartX = -1.0f, dragStartY = -1.0f, dragEndX = -1.0f, dragEndY = -1.0f;
+static float lastDeltaTime = 0.0f;
+
+static char dropped[64] = {0};
+static char cheat[16] = {0};
+static int cheatIndex = -1;
+static bool cheatEnabled = true;
+static int cheatCount = 0;
+static int cheatResetCount = 0;
+static int resetCount = 0;
+static int savedValue = 42;
+static int loadedValue = 0;
+
+// Only the main script's results are checked, as the other scripts test the replies.
+static bool checkResults = false;
 
 static bool Update(pntr_app* app, pntr_image* screen) {
     frames++;
+    lastDeltaTime = pntr_app_delta_time(app);
 
     // Record the characters typed, uppercase while shift is held.
     bool shift = pntr_app_key_down(app, PNTR_APP_KEY_LEFT_SHIFT);
@@ -58,6 +77,22 @@ static bool Update(pntr_app* app, pntr_image* screen) {
     if (pntr_app_key_released(app, PNTR_APP_KEY_B)) {
         releasedCount++;
     }
+    if (pntr_app_gamepad_button_down(app, 2, PNTR_APP_GAMEPAD_BUTTON_X)) {
+        gamepadHeldFrames++;
+    }
+
+    // Drag
+    if (pntr_app_mouse_button_pressed(app, PNTR_APP_MOUSE_BUTTON_LEFT)) {
+        dragStartX = pntr_app_mouse_x(app);
+        dragStartY = pntr_app_mouse_y(app);
+    }
+    if (pntr_app_mouse_button_down(app, PNTR_APP_MOUSE_BUTTON_LEFT)) {
+        dragFrames++;
+    }
+    if (pntr_app_mouse_button_released(app, PNTR_APP_MOUSE_BUTTON_LEFT)) {
+        dragEndX = pntr_app_mouse_x(app);
+        dragEndY = pntr_app_mouse_y(app);
+    }
 
     // Draw something to check in the screenshot.
     pntr_clear_background(screen, PNTR_BLACK);
@@ -66,43 +101,127 @@ static bool Update(pntr_app* app, pntr_image* screen) {
     return true;
 }
 
-static void Close(pntr_app* app) {
+static void Event(pntr_app* app, pntr_app_event* event) {
     (void)app;
+    switch (event->type) {
+        case PNTR_APP_EVENTTYPE_FILE_DROPPED:
+            snprintf(dropped, sizeof(dropped), "%s", event->fileDropped);
+            break;
+        case PNTR_APP_EVENTTYPE_CHEAT:
+            snprintf(cheat, sizeof(cheat), "%s", event->cheat);
+            cheatIndex = event->cheatIndex;
+            cheatEnabled = event->cheatEnabled;
+            cheatCount++;
+            break;
+        case PNTR_APP_EVENTTYPE_CHEAT_RESET:
+            cheatResetCount++;
+            break;
+        case PNTR_APP_EVENTTYPE_RESET:
+            resetCount++;
+            break;
+        case PNTR_APP_EVENTTYPE_SAVE:
+            ASSERT(event->save_size >= sizeof(savedValue));
+            memcpy(event->save, &savedValue, sizeof(savedValue));
+            event->save_size = sizeof(savedValue);
+            break;
+        case PNTR_APP_EVENTTYPE_LOAD:
+            ASSERT(event->save_size == sizeof(loadedValue));
+            memcpy(&loadedValue, event->save, sizeof(loadedValue));
+            break;
+        default:
+            break;
+    }
+}
 
-    // frame 3, key a, key shift+down, text "Hi 2", click, gamepad, frame, frame, frame
-    ASSERT(frames == 3 + 2 + 2 + 4 * 2 + 2 + 2 + 1 + 1 + 1);
-    ASSERT(strcmp(typed, "aHi 2b") == 0);
+static void assert_image_size(const char* fileName, int width, int height) {
+    pntr_image* image = pntr_load_image(fileName);
+    ASSERT(image != NULL);
+    ASSERT(image->width == width && image->height == height);
+    pntr_unload_image(image);
+}
+
+static void Close(pntr_app* app) {
+    if (!checkResults) {
+        return;
+    }
+
+    // frame 3, key a, key shift+down, text "Hi 2", click, gamepad, frame, frame, hold key,
+    // hold gamepad, drag, seconds 0.5 at 60 fps, seconds 1 at 30 fps, frame, record, include
+    ASSERT(frames == 3 + 2 + 2 + 4 * 2 + 2 + 2 + 1 + 1 + 6 + 4 + 6 + 30 + 30 + 1 + 3 + 2);
+    ASSERT(strcmp(typed, "aHi 2bc") == 0);
     ASSERT(shiftDownCount == 1);
     ASSERT(rightClickCount == 1);
     ASSERT(wheel == -1);
     ASSERT(startCount == 1);
     ASSERT(heldFrames == 1);
     ASSERT(releasedCount == 1);
+    ASSERT(gamepadHeldFrames == 3);
+    ASSERT(dragFrames == 5);
+    ASSERT(dragStartX == 0.0f && dragStartY == 0.0f);
+    ASSERT(dragEndX == 20.0f && dragEndY == 10.0f);
+    ASSERT(lastDeltaTime == 1.0f / 30.0f);
 
-    // The screenshot was saved at the new size.
+    // Events
+    ASSERT(strcmp(dropped, "some folder/file.txt") == 0);
+    ASSERT(cheatCount == 2);
+    ASSERT(strcmp(cheat, "DEF") == 0 && cheatIndex == 3 && !cheatEnabled);
+    ASSERT(cheatResetCount == 1);
+    ASSERT(resetCount == 1);
+    ASSERT(loadedValue == savedValue);
+    ASSERT(strcmp(pntr_app_clipboard(app), "hello world") == 0);
+
+    // The random numbers follow the seed.
+    prand_t expected;
+    prand_init(&expected, 1234);
+    ASSERT(pntr_app_random(app, 0, 1000000) == prand_int(&expected, 0, 1000000));
+
+    // Screenshots, at the new size.
     pntr_image* screenshot = pntr_load_image("pntr_app_headless_test.png");
     ASSERT(screenshot != NULL);
     ASSERT(screenshot->width == 32 && screenshot->height == 16);
-    pntr_color pixel = pntr_image_get_color(screenshot, 0, 0);
-    ASSERT(pixel.value == PNTR_RED.value);
+    ASSERT(pntr_image_get_color(screenshot, 0, 0).value == PNTR_RED.value);
     pntr_unload_image(screenshot);
+    assert_image_size("pntr_app_headless_test_2x.png", 64, 32);
+    assert_image_size("pntr_app_headless_test_00.png", 32, 16);
+    assert_image_size("pntr_app_headless_test_02.png", 32, 16);
+
+    // Drawing
+    pntr_image* drawn = pntr_load_image("pntr_app_headless_test_draw.png");
+    ASSERT(drawn != NULL);
+    ASSERT(pntr_image_get_color(drawn, 3, 3).value == PNTR_GREEN.value);
+    ASSERT(pntr_image_get_color(drawn, 31, 0).value == PNTR_WHITE.value);
+
+    // The text is drawn in white, past the first word of the command.
+    int textPixels = 0;
+    for (int y = 4; y < 12; y++) {
+        for (int x = 8; x < 20; x++) {
+            if (pntr_image_get_color(drawn, x, y).value == PNTR_WHITE.value) {
+                textPixels++;
+            }
+        }
+    }
+    ASSERT(textPixels > 0);
+    pntr_unload_image(drawn);
 
     fprintf(stderr, "pntr_app_headless_test: Tests passed.\n");
 }
 
 pntr_app Main(int argc, char* argv[]) {
-    (void)argc;
-    (void)argv;
+    checkResults = argc > 1 && strcmp(argv[1], "--script=pntr_app_headless_test.txt") == 0;
 
     ASSERT(pntr_app_has_feature(NULL, PNTR_APP_FEATURE_KEYBOARD));
     ASSERT(pntr_app_has_feature(NULL, PNTR_APP_FEATURE_MOUSE));
     ASSERT(pntr_app_has_feature(NULL, PNTR_APP_FEATURE_GAMEPAD));
+    ASSERT(pntr_app_has_feature(NULL, PNTR_APP_FEATURE_FILE_DROPPED));
+    ASSERT(pntr_app_has_feature(NULL, PNTR_APP_FEATURE_SAVE_LOAD));
+    ASSERT(pntr_app_has_feature(NULL, PNTR_APP_FEATURE_CHEAT));
 
     return (pntr_app) {
         .width = 64,
         .height = 32,
         .title = "pntr_app_headless_test",
         .update = Update,
+        .event = Event,
         .close = Close,
         .fps = 60,
     };

@@ -1,4 +1,6 @@
-# Commands for pntr_app_headless_test.c, which checks the input they push.
+# Commands for pntr_app_headless_test.c, which checks what they did.
+
+# Input
 frame 3
 key a
 key shift+down
@@ -10,9 +12,50 @@ keydown b
 frame
 keyup b
 frame
+hold key c 5
+hold gamepad x 3 2
+drag 0 0 20 10 4
+
+# Time
+seconds 0.5
+fps 30
+seconds 1
+
+# Events
+drop some folder/file.txt
+cheat ABC 2
+cheat DEF 3 off
+cheatreset
+reset
+clipboard hello world
+save pntr_app_headless_test.sav
+load pntr_app_headless_test.sav
+seed 1234
+
+# Screen
 size 32 16
 frame
 screenshot pntr_app_headless_test.png
+screenshot pntr_app_headless_test_2x.png 2
+pixel 0 0 #e62937
+compare pntr_app_headless_test.png
+record pntr_app_headless_test_%02d.png 3
+ascii 16
+
+# Drawing
+draw image pntr_app_headless_test.png 0 0
+draw rect 0 0 32 16 white
+draw fillrect 2 2 4 4 green
+draw line 0 15 31 15 blue
+draw circle 26 8 3 yellow
+draw fillcircle 26 8 1 orange
+draw text 8 4 white Hi
+draw cursor
+screenshot pntr_app_headless_test_draw.png
+
+# Script
+include pntr_app_headless_test_include.txt
+echo done
 quit
 
 # Nothing runs after quit.

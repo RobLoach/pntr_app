@@ -158,11 +158,29 @@ cmake --build build
 
 ### Headless
 
-Define `PNTR_APP_HEADLESS` to run without a window, driven by commands from stdin or a `--script=FILE`. Frames only advance when a command asks for them, so the same commands always produce the same pixels, which is handy for tests and screenshots. See [pntr_app_headless.h](include/pntr_app_headless.h) for all the commands.
+Define `PNTR_APP_HEADLESS` to run without a window, driven by commands from stdin or a `--script=FILE`. Frames only advance when a command asks for them, so the same commands always produce the same pixels. Use it to test with assertions and reference images, to record screenshots and GIF frames for documentation, or to let another program drive the application.
 
 ``` bash
-printf 'frame 10\nkey space\nframe 5\nscreenshot out.png\n' | ./build/example/pntr_app_example_headless
+# Commands from stdin, each replying with "ok" or "error: <reason>".
+printf 'frame 10\nkey space\nframe 5\nscreenshot out.png 2\n' | ./build/example/pntr_app_example_headless
+
+# Commands from a script. With --update, compare saves new reference images.
+./build/example/pntr_app_example_headless --script=test.txt
 ```
+
+``` bash
+# test.txt
+frame 30
+drag 40 80 200 60 20
+hold key right 15
+pixel 0 0 #000000
+compare expected.png 2 diff.png
+record frames/%03d.png 60
+draw cursor
+screenshot cursor.png
+```
+
+The commands cover frames, the keyboard, the mouse, gamepads, file drops, save states, cheats, screenshots, comparisons and drawing. See [pntr_app_headless.h](include/pntr_app_headless.h) for the full list.
 
 ### ESP32
 
