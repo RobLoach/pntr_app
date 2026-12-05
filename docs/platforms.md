@@ -244,6 +244,17 @@ check to catch it. Device ids need the same treatment: SDL joystick instance ids
 forever, so the SDL backend keeps its own slot table and translates with
 `pntr_app_sdl_gamepad_index()`.
 
+### Window keys
+
+Escape and F11 are not handled the same way everywhere yet:
+
+| Backend | Escape | F11 |
+| --- | --- | --- |
+| SDL | Quits the app; not forwarded | Toggles fullscreen at desktop resolution; not forwarded |
+| raylib | Quits the app (raylib's default exit key); still forwarded | Toggles borderless fullscreen at monitor resolution; not forwarded |
+| RGFW | Forwarded as `PNTR_APP_KEY_ESCAPE` | Toggles borderless fullscreen; not forwarded |
+| Web | Forwarded as `PNTR_APP_KEY_ESCAPE` | Toggles fullscreen on the canvas container; not forwarded |
+
 ### One `pntr_app_pre_events()` per frame
 
 `pntr_app_pre_events()` clears the per-frame input state. Without it `pntr_app_key_pressed()`,
