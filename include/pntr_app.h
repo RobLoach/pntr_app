@@ -10,6 +10,7 @@
 *   CONFIGURATION:
 *       PNTR_APP_CLI
 *       PNTR_APP_ESP32
+*       PNTR_APP_HEADLESS
 *       PNTR_APP_SDL
 *       PNTR_APP_LIBRETRO
 *       PNTR_APP_RAYLIB
@@ -952,6 +953,7 @@ PNTR_APP_API bool pntr_app_save_header_read(const void* data, size_t size, size_
 #define PNTR_APP_HEADER_ONLY
 #include "pntr_app_cli.h"
 #include "pntr_app_esp32.h"
+#include "pntr_app_headless.h"
 #include "pntr_app_libretro.h"
 #include "pntr_app_raylib.h"
 #include "pntr_app_rgfw.h"
@@ -1030,6 +1032,7 @@ pntr_app PNTR_APP_MAIN(int argc, char* argv[]);
 
 #include "pntr_app_cli.h"
 #include "pntr_app_esp32.h"
+#include "pntr_app_headless.h"
 #include "pntr_app_libretro.h"
 #include "pntr_app_raylib.h"
 #include "pntr_app_rgfw.h"

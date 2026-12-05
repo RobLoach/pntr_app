@@ -1,0 +1,19 @@
+# Commands for pntr_app_headless_test.c, which checks the input they push.
+frame 3
+key a
+key shift+down
+text Hi 2
+click 10 5 right
+wheel -1
+gamepad start 1
+keydown b
+frame
+keyup b
+frame
+size 32 16
+frame
+screenshot pntr_app_headless_test.png
+quit
+
+# Nothing runs after quit.
+frame 100

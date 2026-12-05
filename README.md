@@ -66,6 +66,7 @@ PNTR_APP_LIBRETRO
 PNTR_APP_CLI
 PNTR_APP_WEB
 PNTR_APP_ESP32
+PNTR_APP_HEADLESS
 ```
 
 ## API
@@ -153,6 +154,14 @@ You can disable building some examples by using...
 ``` bash
 cmake -B build -DPNTR_APP_BUILD_EXAMPLE_SDL=false -DPNTR_APP_BUILD_EXAMPLE_RAYLIB=false -DPNTR_APP_BUILD_EXAMPLE_RGFW=false
 cmake --build build
+```
+
+### Headless
+
+Define `PNTR_APP_HEADLESS` to run without a window, driven by commands from stdin or a `--script=FILE`. Frames only advance when a command asks for them, so the same commands always produce the same pixels, which is handy for tests and screenshots. See [pntr_app_headless.h](include/pntr_app_headless.h) for all the commands.
+
+``` bash
+printf 'frame 10\nkey space\nframe 5\nscreenshot out.png\n' | ./build/example/pntr_app_example_headless
 ```
 
 ### ESP32
