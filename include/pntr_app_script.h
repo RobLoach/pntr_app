@@ -436,15 +436,6 @@ static TCL_Result _pntr_app_script_count(TCL* tcl, const char* text, const char*
     return TCL_OK;
 }
 
-static TCL_Result _pntr_app_script_float(TCL* tcl, const char* text, float* value) {
-    double number = 0.0;
-    if (TCL_GetDouble(tcl, text, &number) != TCL_OK) {
-        return TCL_ERROR;
-    }
-    *value = (float)number;
-    return TCL_OK;
-}
-
 /**
  * Presses or releases a key, mouse or gamepad input.
  */
@@ -520,7 +511,7 @@ static TCL_Result _pntr_app_script_frame(TCL* tcl, int argc, const char* argv[],
 static TCL_Result _pntr_app_script_seconds(TCL* tcl, int argc, const char* argv[], void* userdata) {
     (void)userdata;
     float seconds = 0.0f;
-    if (_pntr_app_script_args(tcl, argc, 1, 1, "seconds seconds") != TCL_OK || _pntr_app_script_float(tcl, argv[1], &seconds) != TCL_OK) {
+    if (_pntr_app_script_args(tcl, argc, 1, 1, "seconds seconds") != TCL_OK || TCL_GetFloat(tcl, argv[1], &seconds) != TCL_OK) {
         return TCL_ERROR;
     }
     pntr_app* app = _pntr_app_script_app(tcl);
@@ -667,7 +658,7 @@ static TCL_Result _pntr_app_script_mouse(TCL* tcl, int argc, const char* argv[],
     if (argc != 1) {
         float x = 0.0f;
         float y = 0.0f;
-        if (_pntr_app_script_args(tcl, argc, 2, 2, "mouse ?x y?") != TCL_OK || _pntr_app_script_float(tcl, argv[1], &x) != TCL_OK || _pntr_app_script_float(tcl, argv[2], &y) != TCL_OK) {
+        if (_pntr_app_script_args(tcl, argc, 2, 2, "mouse ?x y?") != TCL_OK || TCL_GetFloat(tcl, argv[1], &x) != TCL_OK || TCL_GetFloat(tcl, argv[2], &y) != TCL_OK) {
             return TCL_ERROR;
         }
         _pntr_app_script_push_mouse_move(app, x, y);
@@ -686,7 +677,7 @@ static TCL_Result _pntr_app_script_click(TCL* tcl, int argc, const char* argv[],
     if (argc >= 3) {
         float x = 0.0f;
         float y = 0.0f;
-        if (_pntr_app_script_float(tcl, argv[1], &x) != TCL_OK || _pntr_app_script_float(tcl, argv[2], &y) != TCL_OK) {
+        if (TCL_GetFloat(tcl, argv[1], &x) != TCL_OK || TCL_GetFloat(tcl, argv[2], &y) != TCL_OK) {
             return TCL_ERROR;
         }
         _pntr_app_script_push_mouse_move(_pntr_app_script_app(tcl), x, y);
@@ -706,8 +697,8 @@ static TCL_Result _pntr_app_script_drag(TCL* tcl, int argc, const char* argv[], 
     float x1 = 0.0f, y1 = 0.0f, x2 = 0.0f, y2 = 0.0f;
     int frames = 10;
     if (_pntr_app_script_args(tcl, argc, 4, 6, "drag x1 y1 x2 y2 ?frames? ?button?") != TCL_OK ||
-        _pntr_app_script_float(tcl, argv[1], &x1) != TCL_OK || _pntr_app_script_float(tcl, argv[2], &y1) != TCL_OK ||
-        _pntr_app_script_float(tcl, argv[3], &x2) != TCL_OK || _pntr_app_script_float(tcl, argv[4], &y2) != TCL_OK ||
+        TCL_GetFloat(tcl, argv[1], &x1) != TCL_OK || TCL_GetFloat(tcl, argv[2], &y1) != TCL_OK ||
+        TCL_GetFloat(tcl, argv[3], &x2) != TCL_OK || TCL_GetFloat(tcl, argv[4], &y2) != TCL_OK ||
         (argc > 5 && _pntr_app_script_count(tcl, argv[5], "frames", 1, &frames) != TCL_OK)) {
         return TCL_ERROR;
     }
@@ -893,7 +884,7 @@ static TCL_Result _pntr_app_script_clipboard(TCL* tcl, int argc, const char* arg
 
 static TCL_Result _pntr_app_script_seed(TCL* tcl, int argc, const char* argv[], void* userdata) {
     (void)userdata;
-    long long seed = 0;
+    int seed = 0;
     if (_pntr_app_script_args(tcl, argc, 1, 1, "seed seed") != TCL_OK || TCL_GetInt(tcl, argv[1], &seed) != TCL_OK) {
         return TCL_ERROR;
     }
