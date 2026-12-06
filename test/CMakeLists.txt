@@ -27,13 +27,15 @@ endif()
 list(APPEND CMAKE_CTEST_ARGUMENTS "--output-on-failure")
 add_test(NAME pntr_app_test COMMAND pntr_app_test)
 
-# Script
+# TCL
+find_package(pntr_tcl)
 add_executable(pntr_app_tcl_test
     pntr_app_tcl_test.c
 )
 target_link_libraries(pntr_app_tcl_test PUBLIC
     pntr
     pntr_app
+    pntr_tcl
 )
 set_property(TARGET pntr_app_tcl_test PROPERTY C_STANDARD 11)
 set_property(TARGET pntr_app_tcl_test PROPERTY C_STANDARD_REQUIRED TRUE)

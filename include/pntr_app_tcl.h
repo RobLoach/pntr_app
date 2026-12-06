@@ -2,7 +2,7 @@
  * pntr_app_tcl: Runs the application without a window, driven by a Tcl script.
  *
  * The script comes from the file given with --script=FILE, or from stdin. It's Tcl, run by
- * pntr_tcl, vendored in external/pntr_tcl.h, with the screen as its image. So along with Tcl's
+ * [pntr_tcl](https://github.com/RobLoach/pntr_tcl), with the screen as its image. So along with Tcl's
  * set, proc, foreach, format and the rest, it has pntr_tcl's commands to draw on, check and save
  * the screen, like `assert pixel`, `assert image` and `screenshot`. The application's own logs go
  * to stderr, and `puts` goes to stdout.
@@ -112,14 +112,10 @@
     #define PNTR_APP_NO_ENTRY
 #endif
 
-// pntr_tcl.h, from https://github.com/RobLoach/pntr_tcl, vendored in external/ with MicroTCL.h. Its
+// pntr_tcl.h, from https://github.com/RobLoach/pntr_tcl, which needs to be on the include path. Its
 // implementation is added after pntr's, in pntr_app.h.
 #ifndef PNTR_APP_PNTR_TCL_H
-    #define PNTR_APP_PNTR_TCL_H "external/pntr_tcl.h"
-#endif
-// MicroTCL.h, next to the vendored pntr_tcl.h.
-#ifndef PNTR_TCL_MICROTCL_H
-    #define PNTR_TCL_MICROTCL_H "MicroTCL.h"
+    #define PNTR_APP_PNTR_TCL_H "pntr_tcl.h"
 #endif
 #include PNTR_APP_PNTR_TCL_H
 
