@@ -1,0 +1,2 @@
+# Includes itself, to check that nesting stops.
+include pntr_app_script_test_recursive.txt
