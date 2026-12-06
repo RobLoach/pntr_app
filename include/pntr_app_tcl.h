@@ -10,12 +10,14 @@
  * Nothing advances on its own: update() only runs when a command asks for frames, so the same
  * script always produces the same pixels.
  *
- *     --script=FILE                      Run the script in a file, rather than stdin. Errors then
+ *     --script=FILE                      Run the script in a file, rather than stdin. Errors
  *                                        say where they are, like "steps.tcl:12: ...".
  *     --update                           Have assert image save the screen as the image instead.
  *
- * The script stops at the first error, unless it's caught with catch, and the exit code is then
- * 1. The application's commands are:
+ * A script file stops at the first error, unless it's caught with catch. From stdin, each command
+ * runs as soon as it's complete, so another program can drive the application: each replies with
+ * a line, which is its result, or "error: stdin:3: ..." without stopping. Either way, the exit code
+ * is 1 if anything failed. The application's commands are:
  *
  * Frames
  *     frame ?count?                      Run update() count times, 1 by default, and return how many frames have run.
@@ -1008,30 +1010,191 @@ void pntr_app_platform_close(pntr_app* app) {
     app->platform = NULL;
 }
 
+// Whether a command is complete, from tclsh in MicroTCL, so stdin runs each command once it is.
+
+static int _pntr_app_tcl_scan_script(const char** text, int nested);
+
+static int _pntr_app_tcl_is_space(char c) {
+    return c == ' ' || c == '\t' || c == '\r' || c == '\v' || c == '\f';
+}
+
+static int _pntr_app_tcl_is_word_end(char c, int nested) {
+    return c == '\0' || _pntr_app_tcl_is_space(c) || c == '\n' || c == ';' || (nested && c == ']');
+}
+
 /**
- * Reads all of stdin, to free with free().
+ * Skips a word, returning 0 if the script ends before the word does.
  */
-static char* _pntr_app_tcl_read_stdin(void) {
-    size_t length = 0;
-    size_t capacity = 4096;
-    char* text = (char*)malloc(capacity);
-    while (text != NULL) {
-        length += fread(text + length, 1, capacity - length - 1, stdin);
-        if (length + 1 < capacity) {
+static int _pntr_app_tcl_scan_word(const char** text, int nested) {
+    const char* p = *text;
+    if (*p == '{') {
+        int depth = 1;
+        for (p++; depth > 0; p++) {
+            if (*p == '\0') {
+                return 0;
+            }
+            if (*p == '\\') {
+                if (*++p == '\0') {
+                    return 0;
+                }
+            }
+            else if (*p == '{') {
+                depth++;
+            }
+            else if (*p == '}') {
+                depth--;
+            }
+        }
+        *text = p;
+        return 1;
+    }
+
+    int quoted = *p == '"';
+    if (quoted) {
+        p++;
+    }
+    for (;;) {
+        if (quoted ? *p == '"' : _pntr_app_tcl_is_word_end(*p, nested)) {
             break;
         }
-        capacity *= 2;
-        char* grown = (char*)realloc(text, capacity);
-        if (grown == NULL) {
-            free(text);
-            return NULL;
+        if (*p == '\0') {
+            return 0;
         }
-        text = grown;
+        if (*p == '\\') {
+            if (*++p == '\0') {
+                return 0;
+            }
+            p++;
+        }
+        else if (*p == '[') {
+            p++;
+            if (!_pntr_app_tcl_scan_script(&p, 1)) {
+                return 0;
+            }
+        }
+        else {
+            p++;
+        }
     }
-    if (text != NULL) {
-        text[length] = '\0';
+    *text = quoted ? p + 1 : p;
+    return 1;
+}
+
+/**
+ * Skips the commands of a script, or of a [command substitution] up to its ].
+ */
+static int _pntr_app_tcl_scan_script(const char** text, int nested) {
+    const char* p = *text;
+    for (;;) {
+        while (_pntr_app_tcl_is_space(*p) || *p == '\n' || *p == ';') {
+            p++;
+        }
+        if (*p == '\\') {
+            if (p[1] == '\0') {
+                return 0;
+            }
+            if (p[1] == '\n') {
+                p += 2;
+                continue;
+            }
+        }
+        if (*p == '\0') {
+            return !nested;
+        }
+        if (nested && *p == ']') {
+            *text = p + 1;
+            return 1;
+        }
+        if (*p == '#') {
+            while (*p != '\0' && *p != '\n') {
+                if (*p == '\\' && *++p == '\0') {
+                    return 0;
+                }
+                p++;
+            }
+            continue;
+        }
+        for (;;) {
+            while (_pntr_app_tcl_is_space(*p)) {
+                p++;
+            }
+            if (*p == '\\' && p[1] == '\n') {
+                p += 2;
+                continue;
+            }
+            if (*p == '\\' && p[1] == '\0') {
+                return 0;
+            }
+            if (*p == '\0' || *p == '\n' || *p == ';' || (nested && *p == ']')) {
+                break;
+            }
+            if (!_pntr_app_tcl_scan_word(&p, nested)) {
+                return 0;
+            }
+        }
     }
-    return text;
+}
+
+/*
+ * Whether a script is complete, with its braces, brackets and quotes closed, and not ending with a
+ * backslash, so the shell knows when to stop reading lines.
+ */
+static int _pntr_app_tcl_is_complete(const char* script) {
+    return _pntr_app_tcl_scan_script(&script, 0);
+}
+
+/**
+ * Runs the commands from stdin, each once it's complete, so that another program can drive the
+ * application. Each command replies with a line on stdout: its result, which can be empty, or
+ * "error: stdin:3: ..." when it fails, which doesn't stop the commands after it.
+ *
+ * @return False if any command failed.
+ */
+static bool _pntr_app_tcl_run_stdin(TCL* tcl, pntr_app_tcl_platform* platform) {
+    bool succeeded = true;
+    char line[4096];
+    size_t length = 0;
+    size_t capacity = 4096;
+    char* command = (char*)malloc(capacity);
+    if (command == NULL) {
+        return false;
+    }
+    command[0] = '\0';
+    int lines = 0;
+    int start = 1;
+    while (!platform->stopped && fgets(line, sizeof(line), stdin) != NULL) {
+        lines++;
+        size_t lineLength = strlen(line);
+        if (length + lineLength + 1 > capacity) {
+            capacity = (length + lineLength + 1) * 2;
+            char* grown = (char*)realloc(command, capacity);
+            if (grown == NULL) {
+                succeeded = false;
+                break;
+            }
+            command = grown;
+        }
+        memcpy(command + length, line, lineLength + 1);
+        length += lineLength;
+        if (!_pntr_app_tcl_is_complete(command)) {
+            continue;
+        }
+
+        if (TCL_Eval(tcl, command) == TCL_OK) {
+            printf("%s\n", TCL_GetResult(tcl));
+        }
+        else if (!platform->stopped) {
+            succeeded = false;
+            int errorLine = TCL_GetErrorLine(tcl);
+            printf("error: stdin:%d: %s\n", start + ((errorLine > 0) ? errorLine - 1 : 0), TCL_GetResult(tcl));
+        }
+        fflush(stdout);
+        length = 0;
+        command[0] = '\0';
+        start = lines + 1;
+    }
+    free(command);
+    return succeeded;
 }
 
 /**
@@ -1059,24 +1222,22 @@ int main(int argc, char* argv[]) {
     pntr_tcl* tcl = pntr_app_tcl(&app);
     tcl->update = update;
 
-    // The script is in a file, or comes from stdin.
-    bool succeeded = false;
+    // The script is in a file, or comes from stdin, where each command runs once it's complete.
+    pntr_app_tcl_platform* platform = (pntr_app_tcl_platform*)app.platform;
+    bool succeeded = true;
     if (fileName != NULL) {
         succeeded = pntr_tcl_eval_file(tcl, fileName);
+        if (!succeeded && !platform->stopped) {
+            fflush(stdout);
+            fprintf(stderr, "%s\n", pntr_tcl_error(tcl));
+        }
     }
     else {
-        char* script = _pntr_app_tcl_read_stdin();
-        succeeded = script != NULL && pntr_tcl_eval(tcl, script);
-        free(script);
+        succeeded = _pntr_app_tcl_run_stdin(tcl->tcl, platform);
     }
 
     // Stopping, from exit or the application closing, isn't a failure.
-    pntr_app_tcl_platform* platform = (pntr_app_tcl_platform*)app.platform;
     int exitCode = platform->stopped ? platform->exitCode : (succeeded ? 0 : 1);
-    if (!succeeded && !platform->stopped) {
-        fflush(stdout);
-        fprintf(stderr, "%s\n", pntr_tcl_error(tcl));
-    }
     pntr_app_close(&app);
     return exitCode;
 }
