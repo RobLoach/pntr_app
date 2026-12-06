@@ -1,10 +1,10 @@
 # Plays the example with pntr_app_example_script, saving screenshots to screenshots/.
 #
 #     mkdir -p screenshots
-#     ./pntr_app_example_script --fail-fast --script=pntr_app_example_script.txt
+#     ./pntr_app_example_script --script=pntr_app_example_script.tcl
 
 frame 30
-assert size 256 144
+assert {[size] eq "256 144"}
 screenshot screenshots/start.png 2
 
 # Walk right, then jump.

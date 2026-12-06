@@ -786,18 +786,18 @@ typedef enum pntr_app_feature {
 PNTR_APP_API bool pntr_app_has_feature(pntr_app* app, pntr_app_feature feature);
 
 /**
- * Gets the script that drives the application, on the script platform.
+ * Gets the Tcl interpreter that drives the application, on the script platform.
  *
- * Use it in init() to add the application's own script commands and values.
+ * Use it in init() to add the application's own commands, with TCL_CreateCommand() on its tcl.
  *
  * @param app The application to act on.
  *
- * @return The script, or NULL when not running on the script platform.
+ * @return The pntr_tcl, or NULL when not running on the script platform.
  *
  * @see PNTR_APP_SCRIPT
  * @see pntr_app_script.h
  */
-PNTR_APP_API struct pntr_script* pntr_app_script(pntr_app* app);
+PNTR_APP_API struct pntr_tcl* pntr_app_script(pntr_app* app);
 
 /**
  * Work out where a screen should be drawn inside a surface, keeping its aspect ratio.
@@ -1060,10 +1060,10 @@ pntr_app PNTR_APP_MAIN(int argc, char* argv[]);
 #define PNTR_IMPLEMENTATION
 #include PNTR_APP_PNTR_H
 
-// The script platform's pntr_script.h, now that pntr's implementation is available to it.
+// The script platform's pntr_tcl.h, now that pntr's implementation is available to it.
 #if defined(PNTR_APP_SCRIPT) && !defined(PNTR_APP_NO_SCRIPT_IMPLEMENTATION)
-    #define PNTR_SCRIPT_IMPLEMENTATION
-    #include PNTR_APP_PNTR_SCRIPT_H
+    #define PNTR_TCL_IMPLEMENTATION
+    #include PNTR_APP_PNTR_TCL_H
 #endif
 
 #ifndef PNTR_APP_LOG
@@ -2012,7 +2012,7 @@ PNTR_APP_API size_t pntr_app_save_size(pntr_app* app) {
 }
 
 #ifndef PNTR_APP_SCRIPT
-PNTR_APP_API struct pntr_script* pntr_app_script(pntr_app* app) {
+PNTR_APP_API struct pntr_tcl* pntr_app_script(pntr_app* app) {
     // Only the script platform has a script.
     (void)app;
     return NULL;

@@ -41,7 +41,7 @@ jobs:
       # Play the example without a window, saving screenshots of it.
       run: |
         mkdir -p screenshots
-        ./pntr_app_example_script --fail-fast --script=${{github.workspace}}/example/pntr_app_example_script.txt
+        ./pntr_app_example_script --script=${{github.workspace}}/example/pntr_app_example_script.tcl
 
     - name: Upload Screenshots
       uses: actions/upload-artifact@v4

@@ -47,31 +47,38 @@ endif()
 set(scripts ${CMAKE_CURRENT_SOURCE_DIR})
 
 add_test(NAME pntr_app_script_test
-    COMMAND pntr_app_script_test --script=${scripts}/pntr_app_script_test.txt
+    COMMAND pntr_app_script_test --script=${scripts}/pntr_app_script_test.tcl
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
 )
 
-# A failing command makes the exit code non-zero.
+# The script stops at the first error, saying where it is, and the exit code is 1.
 add_test(NAME pntr_app_script_test_error
-    COMMAND pntr_app_script_test --script=${scripts}/pntr_app_script_test_error.txt
+    COMMAND pntr_app_script_test --script=${scripts}/pntr_app_script_test_error.tcl
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
 )
 set_tests_properties(pntr_app_script_test_error PROPERTIES WILL_FAIL TRUE)
-
-# The replies, in order, with where each error is.
-add_test(NAME pntr_app_script_test_replies
-    COMMAND pntr_app_script_test --script=${scripts}/pntr_app_script_test_replies.txt
+add_test(NAME pntr_app_script_test_error_message
+    COMMAND pntr_app_script_test --script=${scripts}/pntr_app_script_test_error.tcl
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
 )
-set_tests_properties(pntr_app_script_test_replies PROPERTIES PASS_REGULAR_EXPRESSION
-    "^ok\nok hello world\nok 1\nok 64 32\nok\nok 3 4\nerror: [^\n]*pntr_app_script_test_replies.txt:8: still failing after 3 frames: frame is 4\nerror: [^\n]*pntr_app_script_test_replies.txt:9: unknown command \"assert\", see help\nerror: [^\n]*pntr_app_script_test_replies.txt:10: pixel is #e62937ff\nok\nerror: [^\n]*pntr_app_script_test_replies.txt:12: size is 64 32\nerror: [^\n]*pntr_app_script_test_replies.txt:13: unknown command \"assert\", see help\nok\nok\nerror: [^\n]*pntr_app_script_test_replies.txt:16: 2048 pixels differ\nerror: [^\n]*pntr_app_script_test_replies.txt:17: could not load pntr_app_script_test_missing.png\nerror: [^\n]*pntr_app_script_test_replies.txt:18: usage: arc <x> <y> <radius> <start> <end> <color> \\[thickness\\]\nerror: [^\n]*pntr_app_script_test_replies.txt:19: the file name needs a single %d, like frame%03d.png\nerror: [^\n]*pntr_app_script_test_recursive.txt:2: includes are nested too deeply\n(error: [^\n]*pntr_app_script_test_recursive.txt:2: a command in the included file failed\n)+error: [^\n]*pntr_app_script_test_replies.txt:20: a command in the included file failed\nerror: [^\n]*pntr_app_script_test_replies.txt:21: unknown command \"bogus\", see help\n$"
+set_tests_properties(pntr_app_script_test_error_message PROPERTIES PASS_REGULAR_EXPRESSION
+    "pntr_app_script_test_error.tcl:3: invalid command name \"bogus\"\n$"
 )
 
-# With --fail-fast, nothing runs after the first failure.
-add_test(NAME pntr_app_script_test_fail_fast
-    COMMAND pntr_app_script_test --fail-fast --script=${scripts}/pntr_app_script_test_fail_fast.txt
+# What the commands say when they fail.
+add_test(NAME pntr_app_script_test_errors
+    COMMAND pntr_app_script_test --script=${scripts}/pntr_app_script_test_errors.tcl
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
 )
-set_tests_properties(pntr_app_script_test_fail_fast PROPERTIES PASS_REGULAR_EXPRESSION
-    "^ok\nerror: [^\n]*pntr_app_script_test_fail_fast.txt:3: unknown command \"bogus\", see help\n$"
+set_tests_properties(pntr_app_script_test_errors PROPERTIES PASS_REGULAR_EXPRESSION
+    "^still false after 3 frames\nstill failing after 3 frames: pixel 0 0 is #e62937ff, not white\ninvalid command name \"nothing\"\ncount can't be negative\nunknown key \"bogus\"\nunknown mouse button \"bogus\", use left, right, middle, x1 or x2\ngamepad index must be from 0 to 3\ncan't hold \"nothing\", use key, mouse or gamepad\nuse on or off, not \"maybe\"\ncouldn't open \"pntr_app_script_test_missing.sav\"\nthere's no key for \"\t\"\nwrong # args: should be \"arc x y radius start end color \\?thickness\\?\"\n[^\n]*pntr_app_script_test_recursive.tcl:2: too many nested evaluations \\(infinite loop\\?\\)\n6\n$"
 )
+
+# The script can come from stdin.
+if(UNIX)
+    add_test(NAME pntr_app_script_test_stdin
+        COMMAND sh -c "printf 'frame 2\\nputs [frame]\\n' | $<TARGET_FILE:pntr_app_script_test>"
+        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+    )
+    set_tests_properties(pntr_app_script_test_stdin PROPERTIES PASS_REGULAR_EXPRESSION "^3\n$")
+endif()

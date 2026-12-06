@@ -1,10 +1,10 @@
-# Commands for pntr_app_script_test.c, which checks what they did.
+# The script for pntr_app_script_test.c, which checks what it did.
 
 # Input
 frame 3
 key a
 key shift+down
-type Hi 2
+type "Hi 2"
 click 10 5 right
 wheel -1
 gamepad start 1
@@ -13,13 +13,13 @@ frame
 keyup b
 frame
 hold key c 5
-assert typed aHi 2bc
+assert {[typed] eq "aHi 2bc"}
 hold gamepad x 3 2
 drag 0 0 20 10 4
 
 # Waiting: already true, and true after 4 more frames.
-until 10 typed aHi 2bc
-until 10 frame 41
+until 10 {assert {[typed] eq "aHi 2bc"}}
+until 10 {expr {[frame 0] == 41}}
 
 # Time
 seconds 0.5
@@ -27,12 +27,13 @@ fps 30
 seconds 1
 
 # Events
-drop some folder/file.txt
+drop "some folder/file.txt"
 cheat ABC 2
 cheat DEF 3 off
 cheatreset
 reset
-clipboard hello world
+clipboard "hello world"
+assert {[clipboard] eq "hello world"}
 save pntr_app_script_test.sav
 load pntr_app_script_test.sav
 seed 1234
@@ -44,11 +45,12 @@ screenshot pntr_app_script_test.png
 screenshot pntr_app_script_test_2x.png 2
 assert pixel 0 0 #e62937
 assert image pntr_app_script_test.png
-assert size 32 16
-assert mouse 20 10
-assert fps 30
+assert {[size] eq "32 16"}
+lassign [mouse] x y
+assert {$x == 20 && $y == 10}
+assert {[fps] == 30}
 record pntr_app_script_test_%02d.png 3
-ascii 16
+puts [ascii 16]
 
 # Drawing, on a larger screen
 size 64 32
@@ -69,11 +71,11 @@ assert pixel 48 28 purple
 assert pixel 60 6 pink
 screenshot pntr_app_script_test_draw.png
 
-# Script
-include pntr_app_script_test_include.txt
-assert frame 107
-echo done
-quit
+# Scripts
+source pntr_app_script_test_source.tcl
+assert {[frame 0] == 107}
+puts [format "done after %d frames" [frame 0]]
+exit
 
-# Nothing runs after quit.
+# Nothing runs after exit.
 frame 100

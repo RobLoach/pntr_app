@@ -1,85 +1,94 @@
 /**
- * pntr_app_script: Runs the application without a window, driven by script commands.
+ * pntr_app_script: Runs the application without a window, driven by a Tcl script.
  *
- * Commands come one per line from stdin, or from the file given with --script=FILE. Nothing
- * advances on its own: update() only runs when a command asks for frames, so the same commands
- * always produce the same pixels. The commands, replies and errors are pntr_script's, from
- * pntr_script.h, with the screen as its image. The application's own logs go to stderr.
+ * The script comes from the file given with --script=FILE, or from stdin. It's Tcl, run by
+ * pntr_tcl from pntr's extensions/pntr_tcl.h, with the screen as its image. So along with Tcl's
+ * set, proc, foreach, format and the rest, it has pntr_tcl's commands to draw on, check and save
+ * the screen, like `assert pixel`, `assert image` and `screenshot`. The application's own logs go
+ * to stderr, and `puts` goes to stdout.
  *
- *     --script=FILE                      Read the commands from a file, rather than stdin. Errors
- *                                        then say where they are, like "error: steps.txt:12: ...".
- *     --fail-fast                        Stop at the first command that fails.
+ * Nothing advances on its own: update() only runs when a command asks for frames, so the same
+ * script always produces the same pixels.
+ *
+ *     --script=FILE                      Run the script in a file, rather than stdin. Errors then
+ *                                        say where they are, like "steps.tcl:12: ...".
  *     --update                           Have assert image save the screen as the image instead.
  *
- * The exit code is 1 if any command failed. Along with pntr_script's drawing, image and script
- * commands, the application has:
+ * The script stops at the first error, unless it's caught with catch, and the exit code is then
+ * 1. The application's commands are:
  *
  * Frames
- *     frame [count]                      Run update() count times. Defaults to 1.
- *     seconds <seconds>                  Run update() for the given time, at the application's fps.
- *     fps <fps>                          Set the frames per second, which sets the time step.
- *     until <frames> <check>             Run frames until an assertion passes, like "until 120 pixel 10 10 white",
- *                                        failing if it still doesn't after the frames.
- *     size <width> <height> [color]      Resize the screen, keeping its pixels at the top left, like pntr_script.
- *     record <file> <frames>             Run the frames, saving each to a numbered file, like frame%03d.png.
+ *     frame ?count?                      Run update() count times, 1 by default, and return how many frames have run.
+ *     seconds seconds                    Run update() for the given time, at the application's fps.
+ *     fps ?fps?                          Get or set the frames per second, which sets the time step.
+ *     until frames script                Run frames until the script passes, like {assert pixel 10 10 white},
+ *                                        failing if it still doesn't after the frames. It passes when it
+ *                                        succeeds without returning false, so {expr {[frame 0] > 40}} works too.
+ *     size ?width height ?color??        Get the screen size, or resize it, keeping its pixels at the top left.
+ *     record pattern frames              Run the frames, saving each to a file named with format, like frame%03d.png.
+ *     exit ?code?                        Stop the script, successfully unless the code says otherwise.
  *
  * Keyboard
- *     key <key>                          Tap a key, like "enter", "a", or "shift+down". Takes two frames.
- *     keydown <key>                      Press a key, without running a frame.
- *     keyup <key>                        Release a key, without running a frame.
- *     type <text>                        Tap a key for each character. Takes two frames per character.
+ *     key key                            Tap a key, like enter, a, or shift+down. Takes two frames.
+ *     keydown key                        Press a key, without running a frame.
+ *     keyup key                          Release a key, without running a frame.
+ *     type text                          Tap a key for each character. Takes two frames per character.
  *
  * Mouse
- *     mouse <x> <y>                      Move the mouse.
- *     click [x] [y] [button]             Tap a mouse button: left, right, middle, x1 or x2. Takes two frames.
- *     mousedown [button]                 Press a mouse button, without running a frame.
- *     mouseup [button]                   Release a mouse button, without running a frame.
- *     drag <x1> <y1> <x2> <y2> [frames] [button]
- *                                        Press at the start, move to the end over the frames, then release.
- *     wheel <y> [x]                      Scroll the mouse wheel.
- *     cursor [color]                     Draw a mouse pointer at the mouse position.
+ *     mouse ?x y?                        Get the mouse position, or move it.
+ *     click ?x y? ?button?               Tap a mouse button: left, right, middle, x1 or x2. Takes two frames.
+ *     mousedown ?button?                 Press a mouse button, without running a frame.
+ *     mouseup ?button?                   Release a mouse button, without running a frame.
+ *     drag x1 y1 x2 y2 ?frames? ?button? Press at the start, move to the end over the frames, then release.
+ *     wheel y ?x?                        Scroll the mouse wheel.
+ *     cursor ?color?                     Draw a mouse pointer at the mouse position.
  *
  * Gamepad
- *     gamepad <button> [index]           Tap a gamepad button, like "a", "start", or "lb". Takes two frames.
- *     gamepaddown <button> [index]       Press a gamepad button, without running a frame.
- *     gamepadup <button> [index]         Release a gamepad button, without running a frame.
+ *     gamepad button ?index?             Tap a gamepad button, like a, start, or lb. Takes two frames.
+ *     gamepaddown button ?index?         Press a gamepad button, without running a frame.
+ *     gamepadup button ?index?           Release a gamepad button, without running a frame.
  *
- *     hold key <key> <frames>            Hold the input down for the frames, then release it.
- *     hold mouse <button> <frames>
- *     hold gamepad <button> <frames> [index]
+ *     hold key key frames                Hold the input down for the frames, then release it.
+ *     hold mouse button frames
+ *     hold gamepad button frames ?index?
  *
  * Events
- *     drop <file>                        Drop a file onto the application.
- *     save <file>                        Save the application's state to a file.
- *     load <file>                        Load the application's state from a file.
+ *     drop file                          Drop a file onto the application.
+ *     save file                          Save the application's state to a file.
+ *     load file                          Load the application's state from a file.
  *     reset                              Reset the application.
- *     cheat <code> [index] [on|off]      Enable or disable a cheat code.
+ *     cheat code ?index? ?on|off?        Enable or disable a cheat code.
  *     cheatreset                         Clear all cheats.
- *     clipboard <text>                   Set the clipboard text.
- *     seed <seed>                        Set the random seed.
+ *     clipboard ?text?                   Get or set the clipboard text.
+ *     seed seed                          Set the random seed.
  *
- * Values, with get <name> and assert <name> <value>
- *     mouse, frame, fps
- *
- * Applications add their own commands with pntr_app_script(), usually in init().
+ * Applications add their own commands to pntr_app_script()'s interpreter, usually in init().
  *
  * @code
- * static const char* get_score(pntr_script* script) {
- *     return pntr_script_format(script, "%d", score);
+ * static TCL_Result get_score(TCL* tcl, int argc, const char* argv[], void* userdata) {
+ *     return TCL_SetInt(tcl, score);
  * }
  *
  * bool Init(pntr_app* app) {
- *     pntr_script* script = pntr_app_script(app);
- *     if (script != NULL) {
- *         pntr_script_add_value(script, "score", "assert score <score>", "The score.", get_score);
+ *     pntr_tcl* tcl = pntr_app_script(app);
+ *     if (tcl != NULL) {
+ *         TCL_CreateCommand(tcl->tcl, "score", get_score, NULL, NULL);
  *     }
  *     return true;
  * }
  * @endcode
  *
  * @code
+ * # steps.tcl
+ * frame
+ * key down
+ * until 60 {expr {[score] > 0}}
+ * screenshot out.png
+ * @endcode
+ *
+ * @code
+ * ./my_app_script --script=steps.tcl
  * printf 'frame\nkey down\nscreenshot out.png\n' | ./my_app_script
- * ./my_app_script --fail-fast --script=steps.txt
  * @endcode
  */
 #ifdef PNTR_APP_SCRIPT
@@ -95,23 +104,25 @@
 #define PNTR_APP_HAS_SAVE_LOAD
 #define PNTR_APP_HAS_CHEAT
 
-// The script platform runs its own loop, reading commands between frames.
+// The script platform runs its own loop, running the script's commands between frames.
 #ifndef PNTR_APP_NO_ENTRY
     #define PNTR_APP_NO_ENTRY
 #endif
 
-// pntr_script.h, from pntr. Its implementation is added after pntr's, in pntr_app.h.
-#ifndef PNTR_APP_PNTR_SCRIPT_H
-    #define PNTR_APP_PNTR_SCRIPT_H "pntr_script.h"
+// pntr_tcl.h, from pntr's extensions. Its implementation is added after pntr's, in pntr_app.h.
+#ifndef PNTR_APP_PNTR_TCL_H
+    #define PNTR_APP_PNTR_TCL_H "extensions/pntr_tcl.h"
 #endif
-#include PNTR_APP_PNTR_SCRIPT_H
+#include PNTR_APP_PNTR_TCL_H
 
 /**
  * Private state for the script platform, stored in pntr_app::platform.
  */
 typedef struct pntr_app_script_platform {
-    pntr_script* script; /** The script, with the screen as its image. */
+    pntr_tcl* tcl; /** The interpreter, with the screen as its image. */
     int frame; /** How many frames have run. */
+    bool stopped; /** The application closed, or the script called exit. */
+    int exitCode; /** The exit code given to exit. */
 } pntr_app_script_platform;
 
 #endif  // PNTR_APP_SCRIPT_H__
@@ -120,8 +131,8 @@ typedef struct pntr_app_script_platform {
 #ifndef PNTR_APP_SCRIPT_IMPLEMENTATION_ONCE
 #define PNTR_APP_SCRIPT_IMPLEMENTATION_ONCE
 
-#include <stdio.h> // fgets(), fprintf()
-#include <stdlib.h> // atoi(), strtoull()
+#include <stdio.h> // fread(), fprintf()
+#include <stdlib.h> // atoi(), malloc()
 #include <string.h> // strcmp(), strncmp()
 
 bool pntr_app_platform_events(pntr_app* app) {
@@ -151,7 +162,7 @@ bool pntr_app_platform_set_size(pntr_app* app, int width, int height) {
 #ifndef PNTR_APP_LOG
     #define PNTR_APP_LOG pntr_app_script_log
     /**
-     * Logs to stderr, keeping stdout for the command replies.
+     * Logs to stderr, keeping stdout for the script's output.
      */
     void pntr_app_script_log(pntr_app_log_type type, const char* message) {
         #ifdef NDEBUG
@@ -165,35 +176,54 @@ bool pntr_app_platform_set_size(pntr_app* app, int width, int height) {
     }
 #endif
 
-PNTR_APP_API struct pntr_script* pntr_app_script(pntr_app* app) {
+PNTR_APP_API struct pntr_tcl* pntr_app_script(pntr_app* app) {
     if (app == NULL || app->platform == NULL) {
         return NULL;
     }
-    return ((pntr_app_script_platform*)app->platform)->script;
+    return ((pntr_app_script_platform*)app->platform)->tcl;
 }
 
-static pntr_app* _pntr_app_script_app(pntr_script* script) {
-    return (pntr_app*)script->userData;
+static pntr_app* _pntr_app_script_app(TCL* tcl) {
+    return (pntr_app*)pntr_tcl_get(tcl)->userData;
+}
+
+static pntr_app_script_platform* _pntr_app_script_platform(TCL* tcl) {
+    return (pntr_app_script_platform*)_pntr_app_script_app(tcl)->platform;
+}
+
+/**
+ * Stops the script, with an error that main() knows isn't a failure.
+ */
+static TCL_Result _pntr_app_script_stop(TCL* tcl) {
+    _pntr_app_script_platform(tcl)->stopped = true;
+    return TCL_Error(tcl, "the application stopped");
 }
 
 /**
  * Runs frames: update(), then roll the input state over now that update() has seen it.
+ *
+ * @return TCL_OK, or an error that stops the script when the application asks to close.
  */
-static void _pntr_app_script_frames(pntr_app* app, int count) {
+static TCL_Result _pntr_app_script_frames(TCL* tcl, int count) {
+    pntr_app* app = _pntr_app_script_app(tcl);
     pntr_app_script_platform* platform = (pntr_app_script_platform*)app->platform;
-    for (int i = 0; i < count && !platform->script->stopped; i++) {
+    for (int i = 0; i < count; i++) {
+        if (platform->stopped) {
+            return _pntr_app_script_stop(tcl);
+        }
         pntr_app_platform_update_delta_time(app);
         if (app->update != NULL) {
             pntr_app_update_fps(app);
             if (!app->update(app, app->screen)) {
                 // The application asked to close.
-                platform->script->stopped = true;
+                platform->stopped = true;
             }
         }
         pntr_app_platform_render(app);
         pntr_app_pre_events(app);
         platform->frame++;
     }
+    return platform->stopped ? _pntr_app_script_stop(tcl) : TCL_OK;
 }
 
 static pntr_app_key _pntr_app_script_key(const char* name) {
@@ -384,30 +414,60 @@ static void _pntr_app_script_push_mouse_button(pntr_app* app, pntr_app_mouse_but
 }
 
 /**
- * Presses or releases a key, mouse or gamepad input.
- *
- * @return NULL on success, or the reason it failed.
+ * Checks how many arguments a command has, failing with its usage otherwise.
  */
-static const char* _pntr_app_script_push_input(pntr_script* script, const char* device, const char* name, int gamepad, bool down) {
-    pntr_app* app = _pntr_app_script_app(script);
+static TCL_Result _pntr_app_script_args(TCL* tcl, int argc, int minimum, int maximum, const char* usage) {
+    if (argc - 1 < minimum || argc - 1 > maximum) {
+        return TCL_Error(tcl, "wrong # args: should be \"%s\"", usage);
+    }
+    return TCL_OK;
+}
+
+/**
+ * A count from an argument, like a number of frames, which can't be below the minimum.
+ */
+static TCL_Result _pntr_app_script_count(TCL* tcl, const char* text, const char* name, int minimum, int* count) {
+    if (pntr_tcl_get_int(tcl, text, count) != TCL_OK) {
+        return TCL_ERROR;
+    }
+    if (*count < minimum) {
+        return TCL_Error(tcl, (minimum > 0) ? "%s must be positive" : "%s can't be negative", name);
+    }
+    return TCL_OK;
+}
+
+static TCL_Result _pntr_app_script_float(TCL* tcl, const char* text, float* value) {
+    double number = 0.0;
+    if (TCL_GetDouble(tcl, text, &number) != TCL_OK) {
+        return TCL_ERROR;
+    }
+    *value = (float)number;
+    return TCL_OK;
+}
+
+/**
+ * Presses or releases a key, mouse or gamepad input.
+ */
+static TCL_Result _pntr_app_script_push_input(TCL* tcl, const char* device, const char* name, int gamepad, bool down) {
+    pntr_app* app = _pntr_app_script_app(tcl);
     if (strcmp(device, "key") == 0) {
-        return _pntr_app_script_push_keys(app, name, down, _PNTR_APP_SCRIPT_KEYS_ALL) ? NULL : pntr_script_error(script, "unknown key \"%s\"", name);
+        return _pntr_app_script_push_keys(app, name, down, _PNTR_APP_SCRIPT_KEYS_ALL) ? TCL_OK : TCL_Error(tcl, "unknown key \"%s\"", name);
     }
     if (strcmp(device, "mouse") == 0) {
         pntr_app_mouse_button button = _pntr_app_script_mouse_button(name);
         if (button == PNTR_APP_MOUSE_BUTTON_UNKNOWN) {
-            return pntr_script_error(script, "unknown mouse button \"%s\", use left, right, middle, x1 or x2", name);
+            return TCL_Error(tcl, "unknown mouse button \"%s\", use left, right, middle, x1 or x2", name);
         }
         _pntr_app_script_push_mouse_button(app, button, down);
-        return NULL;
+        return TCL_OK;
     }
 
     pntr_app_gamepad_button button = _pntr_app_script_gamepad_button(name);
     if (button == PNTR_APP_GAMEPAD_BUTTON_UNKNOWN) {
-        return pntr_script_error(script, "unknown gamepad button \"%s\"", name);
+        return TCL_Error(tcl, "unknown gamepad button \"%s\"", name);
     }
     if (gamepad < 0 || gamepad >= PNTR_APP_MAX_GAMEPADS) {
-        return pntr_script_error(script, "gamepad index must be from 0 to %d", PNTR_APP_MAX_GAMEPADS - 1);
+        return TCL_Error(tcl, "gamepad index must be from 0 to %d", PNTR_APP_MAX_GAMEPADS - 1);
     }
     pntr_app_event event = {0};
     event.app = app;
@@ -415,471 +475,433 @@ static const char* _pntr_app_script_push_input(pntr_script* script, const char* 
     event.gamepad = gamepad;
     event.gamepadButton = button;
     pntr_app_process_event(app, &event);
-    return NULL;
+    return TCL_OK;
 }
 
 /**
  * Releases an input after a frame. Modifiers like shift stay held through that frame, so the
  * application sees "down released while shift is held" for "shift+down", and are released after.
  */
-static void _pntr_app_script_release(pntr_script* script, const char* device, const char* name, int gamepad) {
-    pntr_app* app = _pntr_app_script_app(script);
+static TCL_Result _pntr_app_script_release(TCL* tcl, const char* device, const char* name, int gamepad) {
     if (strcmp(device, "key") == 0) {
+        pntr_app* app = _pntr_app_script_app(tcl);
         _pntr_app_script_push_keys(app, name, false, _PNTR_APP_SCRIPT_KEYS_MAIN);
-        _pntr_app_script_frames(app, 1);
+        TCL_Result result = _pntr_app_script_frames(tcl, 1);
         _pntr_app_script_push_keys(app, name, false, _PNTR_APP_SCRIPT_KEYS_MODIFIERS);
-        return;
+        return result;
     }
-    _pntr_app_script_push_input(script, device, name, gamepad, false);
-    _pntr_app_script_frames(app, 1);
+    _pntr_app_script_push_input(tcl, device, name, gamepad, false);
+    return _pntr_app_script_frames(tcl, 1);
 }
 
 /**
  * Taps an input: pressed for a frame, then released for a frame.
  */
-static const char* _pntr_app_script_tap(pntr_script* script, const char* device, const char* name, int gamepad) {
-    const char* error = _pntr_app_script_push_input(script, device, name, gamepad, true);
-    if (error != NULL) {
-        return error;
+static TCL_Result _pntr_app_script_tap(TCL* tcl, const char* device, const char* name, int gamepad) {
+    if (_pntr_app_script_push_input(tcl, device, name, gamepad, true) != TCL_OK || _pntr_app_script_frames(tcl, 1) != TCL_OK) {
+        return TCL_ERROR;
     }
-    _pntr_app_script_frames(_pntr_app_script_app(script), 1);
-    _pntr_app_script_release(script, device, name, gamepad);
-    return NULL;
-}
-
-/**
- * A positive count from an argument, like a number of frames.
- */
-static int _pntr_app_script_count(pntr_script* script, const char* arg, const char* name) {
-    int count = pntr_script_int(script, arg, name);
-    if (pntr_script_get_error(script) == NULL && count <= 0) {
-        pntr_script_error(script, "%s must be positive", name);
-    }
-    return count;
+    return _pntr_app_script_release(tcl, device, name, gamepad);
 }
 
 // Frames
 
-static const char* _pntr_app_script_frame(pntr_script* script, int argc, char** argv, const char* text) {
-    (void)text;
-    int count = (argc > 0) ? _pntr_app_script_count(script, argv[0], "count") : 1;
-    if (pntr_script_get_error(script) == NULL) {
-        _pntr_app_script_frames(_pntr_app_script_app(script), count);
+static TCL_Result _pntr_app_script_frame(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    (void)userdata;
+    int count = 1;
+    if (_pntr_app_script_args(tcl, argc, 0, 1, "frame ?count?") != TCL_OK ||
+        (argc > 1 && _pntr_app_script_count(tcl, argv[1], "count", 0, &count) != TCL_OK) ||
+        _pntr_app_script_frames(tcl, count) != TCL_OK) {
+        return TCL_ERROR;
     }
-    return NULL;
+    return TCL_SetInt(tcl, _pntr_app_script_platform(tcl)->frame);
 }
 
-static const char* _pntr_app_script_seconds(pntr_script* script, int argc, char** argv, const char* text) {
-    (void)argc;
-    (void)text;
-    pntr_app* app = _pntr_app_script_app(script);
-    float seconds = pntr_script_float(script, argv[0], "seconds");
-    int frames = (int)(seconds * (float)(app->fps > 0 ? app->fps : 60) + 0.5f);
-    if (pntr_script_get_error(script) != NULL) {
-        return NULL;
+static TCL_Result _pntr_app_script_seconds(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    (void)userdata;
+    float seconds = 0.0f;
+    if (_pntr_app_script_args(tcl, argc, 1, 1, "seconds seconds") != TCL_OK || _pntr_app_script_float(tcl, argv[1], &seconds) != TCL_OK) {
+        return TCL_ERROR;
     }
-    if (frames <= 0) {
-        return "seconds must be positive";
+    pntr_app* app = _pntr_app_script_app(tcl);
+    float frames = seconds * (float)(app->fps > 0 ? app->fps : 60) + 0.5f;
+    if (!(frames >= 1.0f && frames < 1000000000.0f)) {
+        return TCL_Error(tcl, "seconds must be positive");
     }
-    _pntr_app_script_frames(app, frames);
-    return NULL;
+    return _pntr_app_script_frames(tcl, (int)frames);
 }
 
-static const char* _pntr_app_script_fps(pntr_script* script, int argc, char** argv, const char* text) {
-    (void)argc;
-    (void)text;
-    int fps = _pntr_app_script_count(script, argv[0], "fps");
-    if (pntr_script_get_error(script) == NULL) {
-        _pntr_app_script_app(script)->fps = fps;
+static TCL_Result _pntr_app_script_fps(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    (void)userdata;
+    pntr_app* app = _pntr_app_script_app(tcl);
+    if (_pntr_app_script_args(tcl, argc, 0, 1, "fps ?fps?") != TCL_OK ||
+        (argc > 1 && _pntr_app_script_count(tcl, argv[1], "fps", 1, &app->fps) != TCL_OK)) {
+        return TCL_ERROR;
     }
-    return NULL;
+    return TCL_SetInt(tcl, app->fps);
 }
 
-static const char* _pntr_app_script_size(pntr_script* script, int argc, char** argv, const char* text) {
-    (void)text;
-    int width = _pntr_app_script_count(script, argv[0], "width");
-    int height = _pntr_app_script_count(script, argv[1], "height");
-    pntr_color fill = (argc > 2) ? pntr_script_color(script, argv[2], "color") : PNTR_BLANK;
-    if (pntr_script_get_error(script) != NULL) {
-        return NULL;
-    }
-
-    // Like pntr_script's size, the canvas is resized in place, then the application is told.
-    pntr_app* app = _pntr_app_script_app(script);
-    if (!pntr_image_resize_canvas(app->screen, width, height, 0, 0, fill)) {
-        return pntr_script_error(script, "could not resize to %dx%d", width, height);
-    }
-    app->width = app->screen->width;
-    app->height = app->screen->height;
-    return NULL;
-}
-
-static const char* _pntr_app_script_until(pntr_script* script, int argc, char** argv, const char* text) {
-    (void)argc;
-    int frames = _pntr_app_script_count(script, argv[0], "frames");
-    if (pntr_script_get_error(script) != NULL) {
-        return NULL;
-    }
-
-    // The check is an assertion, like "pixel 10 10 white" for "assert pixel 10 10 white".
-    char check[PNTR_SCRIPT_LINE_LENGTH];
-    const char* rest = text + strspn(text, " \t");
-    rest += strcspn(rest, " \t");
-    snprintf(check, sizeof(check), "assert %s", rest + strspn(rest, " \t"));
-
-    pntr_app* app = _pntr_app_script_app(script);
-    const char* error = pntr_script_check(script, check);
-
-    // A typo or a missing argument won't start passing, so don't wait for it.
-    if (error != NULL && (strncmp(error, "unknown command", 15) == 0 || strncmp(error, "usage: ", 7) == 0)) {
-        return pntr_script_error(script, "%s", error);
-    }
-
-    for (int i = 0; i < frames && error != NULL && !script->stopped; i++) {
-        _pntr_app_script_frames(app, 1);
-        error = pntr_script_check(script, check);
-    }
-    if (error != NULL) {
-        return pntr_script_error(script, "still failing after %d frames: %s", frames, error);
-    }
-    return NULL;
-}
-
-static const char* _pntr_app_script_record(pntr_script* script, int argc, char** argv, const char* text) {
-    (void)argc;
-    (void)text;
-    int frames = _pntr_app_script_count(script, argv[1], "frames");
-    if (pntr_script_get_error(script) != NULL) {
-        return NULL;
-    }
-
-    // Only a single %d, optionally zero padded, so the name is never handed to printf() as is.
-    const char* percent = strchr(argv[0], '%');
-    const char* end = (percent != NULL) ? percent + 1 : NULL;
+static TCL_Result _pntr_app_script_size(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    (void)userdata;
+    pntr_app* app = _pntr_app_script_app(tcl);
     int width = 0;
-    while (end != NULL && *end >= '0' && *end <= '9') {
-        width = width * 10 + (*end - '0');
-        end++;
-    }
-    if (end == NULL || *end != 'd' || strchr(end, '%') != NULL || width > 16) {
-        return "the file name needs a single %d, like frame%03d.png";
+    int height = 0;
+    pntr_color fill = PNTR_BLANK;
+    if (argc > 1 && (_pntr_app_script_args(tcl, argc, 2, 3, "size ?width height ?color??") != TCL_OK ||
+        _pntr_app_script_count(tcl, argv[1], "width", 1, &width) != TCL_OK ||
+        _pntr_app_script_count(tcl, argv[2], "height", 1, &height) != TCL_OK ||
+        (argc > 3 && pntr_tcl_get_color(tcl, argv[3], &fill) != TCL_OK))) {
+        return TCL_ERROR;
     }
 
-    pntr_app* app = _pntr_app_script_app(script);
-    for (int i = 0; i < frames && !script->stopped; i++) {
-        _pntr_app_script_frames(app, 1);
-        char fileName[PNTR_SCRIPT_LINE_LENGTH];
-        snprintf(fileName, sizeof(fileName), "%.*s%0*d%s", (int)(percent - argv[0]), argv[0], width, i, end + 1);
-        if (!pntr_save_image(app->screen, fileName)) {
-            return pntr_script_error(script, "could not save %s", fileName);
+    // Like pntr_tcl's size, the canvas is resized in place, then the application is told.
+    if (argc > 1) {
+        if (!pntr_image_resize_canvas(app->screen, width, height, 0, 0, fill)) {
+            return TCL_Error(tcl, "couldn't resize to %dx%d", width, height);
+        }
+        app->width = app->screen->width;
+        app->height = app->screen->height;
+    }
+    return TCL_SetResultf(tcl, "%d %d", app->screen->width, app->screen->height);
+}
+
+/**
+ * Whether an error is from a typo or a missing argument, which won't start passing by waiting.
+ */
+static bool _pntr_app_script_hopeless(const char* error) {
+    return strncmp(error, "invalid command name", 20) == 0 || strncmp(error, "wrong # args", 12) == 0;
+}
+
+static TCL_Result _pntr_app_script_until(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    (void)userdata;
+    int frames = 0;
+    if (_pntr_app_script_args(tcl, argc, 2, 2, "until frames script") != TCL_OK || _pntr_app_script_count(tcl, argv[1], "frames", 0, &frames) != TCL_OK) {
+        return TCL_ERROR;
+    }
+
+    // The script passes when it succeeds without returning false, like {assert pixel 10 10 white}.
+    char last[256];
+    TCL_Result result = TCL_OK;
+    for (int i = 0;; i++) {
+        result = TCL_Eval(tcl, argv[2]);
+        snprintf(last, sizeof(last), "%s", TCL_GetResult(tcl));
+        int truth = 1;
+        if (result == TCL_OK && (last[0] == '\0' || TCL_GetBoolean(tcl, last, &truth) != TCL_OK || truth)) {
+            return TCL_SetResult(tcl, "");
+        }
+
+        if ((result == TCL_ERROR && _pntr_app_script_hopeless(last)) || i == frames || _pntr_app_script_frames(tcl, 1) != TCL_OK) {
+            if (_pntr_app_script_platform(tcl)->stopped) {
+                return _pntr_app_script_stop(tcl);
+            }
+            break;
         }
     }
-    return NULL;
+
+    // A failed evaluation keeps the line within the script it evaluated, so clear it, for the
+    // error to be on the line of until.
+    TCL_Eval(tcl, "");
+    if (result != TCL_OK) {
+        return _pntr_app_script_hopeless(last) ? TCL_Error(tcl, "%s", last) : TCL_Error(tcl, "still failing after %d frames: %s", frames, last);
+    }
+    return TCL_Error(tcl, "still false after %d frames", frames);
+}
+
+static TCL_Result _pntr_app_script_exit(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    (void)userdata;
+    int code = 0;
+    if (_pntr_app_script_args(tcl, argc, 0, 1, "exit ?code?") != TCL_OK || (argc > 1 && pntr_tcl_get_int(tcl, argv[1], &code) != TCL_OK)) {
+        return TCL_ERROR;
+    }
+    _pntr_app_script_platform(tcl)->exitCode = code;
+    return _pntr_app_script_stop(tcl);
 }
 
 // Keyboard
 
-static const char* _pntr_app_script_key_tap(pntr_script* script, int argc, char** argv, const char* text) {
-    (void)argc;
-    (void)text;
-    return _pntr_app_script_tap(script, "key", argv[0], 0);
+static TCL_Result _pntr_app_script_key_tap(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    (void)userdata;
+    if (_pntr_app_script_args(tcl, argc, 1, 1, "key key") != TCL_OK) {
+        return TCL_ERROR;
+    }
+    return _pntr_app_script_tap(tcl, "key", argv[1], 0);
 }
 
-static const char* _pntr_app_script_keydown(pntr_script* script, int argc, char** argv, const char* text) {
-    (void)argc;
-    (void)text;
-    return _pntr_app_script_push_input(script, "key", argv[0], 0, true);
+static TCL_Result _pntr_app_script_keydown(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    if (_pntr_app_script_args(tcl, argc, 1, 1, (userdata != NULL) ? "keydown key" : "keyup key") != TCL_OK) {
+        return TCL_ERROR;
+    }
+    return _pntr_app_script_push_input(tcl, "key", argv[1], 0, userdata != NULL);
 }
 
-static const char* _pntr_app_script_keyup(pntr_script* script, int argc, char** argv, const char* text) {
-    (void)argc;
-    (void)text;
-    return _pntr_app_script_push_input(script, "key", argv[0], 0, false);
-}
-
-static const char* _pntr_app_script_type(pntr_script* script, int argc, char** argv, const char* text) {
-    (void)argc;
-    (void)argv;
+static TCL_Result _pntr_app_script_type(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    (void)userdata;
+    if (_pntr_app_script_args(tcl, argc, 1, 1, "type text") != TCL_OK) {
+        return TCL_ERROR;
+    }
+    const char* text = argv[1];
     for (const char* c = text; *c != '\0'; c++) {
         char name[2] = {*c, '\0'};
         if (_pntr_app_script_key(name) == PNTR_APP_KEY_INVALID) {
-            return pntr_script_error(script, "there's no key for \"%c\"", *c);
+            return TCL_Error(tcl, "there's no key for \"%c\"", *c);
         }
     }
-    for (const char* c = text; *c != '\0' && !script->stopped; c++) {
+    for (const char* c = text; *c != '\0'; c++) {
         // Uppercase letters are typed with shift held.
         char name[8] = {*c, '\0'};
         if (*c >= 'A' && *c <= 'Z') {
             snprintf(name, sizeof(name), "shift+%c", *c);
         }
-        _pntr_app_script_tap(script, "key", name, 0);
+        if (_pntr_app_script_tap(tcl, "key", name, 0) != TCL_OK) {
+            return TCL_ERROR;
+        }
     }
-    return NULL;
+    return TCL_OK;
 }
 
 // Mouse
 
-static const char* _pntr_app_script_mouse(pntr_script* script, int argc, char** argv, const char* text) {
-    (void)argc;
-    (void)text;
-    float x = pntr_script_float(script, argv[0], "x");
-    float y = pntr_script_float(script, argv[1], "y");
-    if (pntr_script_get_error(script) == NULL) {
-        _pntr_app_script_push_mouse_move(_pntr_app_script_app(script), x, y);
+static TCL_Result _pntr_app_script_mouse(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    (void)userdata;
+    pntr_app* app = _pntr_app_script_app(tcl);
+    if (argc != 1) {
+        float x = 0.0f;
+        float y = 0.0f;
+        if (_pntr_app_script_args(tcl, argc, 2, 2, "mouse ?x y?") != TCL_OK || _pntr_app_script_float(tcl, argv[1], &x) != TCL_OK || _pntr_app_script_float(tcl, argv[2], &y) != TCL_OK) {
+            return TCL_ERROR;
+        }
+        _pntr_app_script_push_mouse_move(app, x, y);
     }
-    return NULL;
+    return TCL_SetResultf(tcl, "%d %d", (int)app->mouseX, (int)app->mouseY);
 }
 
-static const char* _pntr_app_script_click(pntr_script* script, int argc, char** argv, const char* text) {
-    (void)text;
+static TCL_Result _pntr_app_script_click(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    (void)userdata;
+    if (_pntr_app_script_args(tcl, argc, 0, 3, "click ?x y? ?button?") != TCL_OK) {
+        return TCL_ERROR;
+    }
 
     // An optional position comes first, then the optional button.
-    const char* button = (argc > 0) ? argv[0] : "left";
-    if (argc >= 2) {
-        float x = pntr_script_float(script, argv[0], "x");
-        float y = pntr_script_float(script, argv[1], "y");
-        if (pntr_script_get_error(script) != NULL) {
-            return NULL;
+    const char* button = (argc == 2) ? argv[1] : (argc == 4) ? argv[3] : "left";
+    if (argc >= 3) {
+        float x = 0.0f;
+        float y = 0.0f;
+        if (_pntr_app_script_float(tcl, argv[1], &x) != TCL_OK || _pntr_app_script_float(tcl, argv[2], &y) != TCL_OK) {
+            return TCL_ERROR;
         }
-        _pntr_app_script_push_mouse_move(_pntr_app_script_app(script), x, y);
-        button = (argc > 2) ? argv[2] : "left";
+        _pntr_app_script_push_mouse_move(_pntr_app_script_app(tcl), x, y);
     }
-    return _pntr_app_script_tap(script, "mouse", button, 0);
+    return _pntr_app_script_tap(tcl, "mouse", button, 0);
 }
 
-static const char* _pntr_app_script_mousedown(pntr_script* script, int argc, char** argv, const char* text) {
-    (void)text;
-    return _pntr_app_script_push_input(script, "mouse", (argc > 0) ? argv[0] : "left", 0, true);
-}
-
-static const char* _pntr_app_script_mouseup(pntr_script* script, int argc, char** argv, const char* text) {
-    (void)text;
-    return _pntr_app_script_push_input(script, "mouse", (argc > 0) ? argv[0] : "left", 0, false);
-}
-
-static const char* _pntr_app_script_drag(pntr_script* script, int argc, char** argv, const char* text) {
-    (void)text;
-    float x1 = pntr_script_float(script, argv[0], "x1");
-    float y1 = pntr_script_float(script, argv[1], "y1");
-    float x2 = pntr_script_float(script, argv[2], "x2");
-    float y2 = pntr_script_float(script, argv[3], "y2");
-    int frames = (argc > 4) ? _pntr_app_script_count(script, argv[4], "frames") : 10;
-    const char* button = (argc > 5) ? argv[5] : "left";
-    if (pntr_script_get_error(script) != NULL) {
-        return NULL;
+static TCL_Result _pntr_app_script_mousedown(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    if (_pntr_app_script_args(tcl, argc, 0, 1, (userdata != NULL) ? "mousedown ?button?" : "mouseup ?button?") != TCL_OK) {
+        return TCL_ERROR;
     }
+    return _pntr_app_script_push_input(tcl, "mouse", (argc > 1) ? argv[1] : "left", 0, userdata != NULL);
+}
 
-    pntr_app* app = _pntr_app_script_app(script);
+static TCL_Result _pntr_app_script_drag(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    (void)userdata;
+    float x1 = 0.0f, y1 = 0.0f, x2 = 0.0f, y2 = 0.0f;
+    int frames = 10;
+    if (_pntr_app_script_args(tcl, argc, 4, 6, "drag x1 y1 x2 y2 ?frames? ?button?") != TCL_OK ||
+        _pntr_app_script_float(tcl, argv[1], &x1) != TCL_OK || _pntr_app_script_float(tcl, argv[2], &y1) != TCL_OK ||
+        _pntr_app_script_float(tcl, argv[3], &x2) != TCL_OK || _pntr_app_script_float(tcl, argv[4], &y2) != TCL_OK ||
+        (argc > 5 && _pntr_app_script_count(tcl, argv[5], "frames", 1, &frames) != TCL_OK)) {
+        return TCL_ERROR;
+    }
+    const char* button = (argc > 6) ? argv[6] : "left";
+
+    pntr_app* app = _pntr_app_script_app(tcl);
     _pntr_app_script_push_mouse_move(app, x1, y1);
-    const char* error = _pntr_app_script_push_input(script, "mouse", button, 0, true);
-    if (error != NULL) {
-        return error;
+    if (_pntr_app_script_push_input(tcl, "mouse", button, 0, true) != TCL_OK || _pntr_app_script_frames(tcl, 1) != TCL_OK) {
+        return TCL_ERROR;
     }
-    _pntr_app_script_frames(app, 1);
     for (int i = 1; i <= frames; i++) {
         float t = (float)i / (float)frames;
         _pntr_app_script_push_mouse_move(app, x1 + (x2 - x1) * t, y1 + (y2 - y1) * t);
-        _pntr_app_script_frames(app, 1);
+        if (_pntr_app_script_frames(tcl, 1) != TCL_OK) {
+            return TCL_ERROR;
+        }
     }
-    _pntr_app_script_push_input(script, "mouse", button, 0, false);
-    _pntr_app_script_frames(app, 1);
-    return NULL;
+    _pntr_app_script_push_input(tcl, "mouse", button, 0, false);
+    return _pntr_app_script_frames(tcl, 1);
 }
 
-static const char* _pntr_app_script_wheel(pntr_script* script, int argc, char** argv, const char* text) {
-    (void)text;
+static TCL_Result _pntr_app_script_wheel(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    (void)userdata;
     pntr_app_event event = {0};
-    event.app = _pntr_app_script_app(script);
+    event.app = _pntr_app_script_app(tcl);
     event.type = PNTR_APP_EVENTTYPE_MOUSE_WHEEL;
-    event.mouseWheel = pntr_script_int(script, argv[0], "y");
-    event.mouseWheelX = (argc > 1) ? pntr_script_int(script, argv[1], "x") : 0;
-    if (pntr_script_get_error(script) == NULL) {
-        pntr_app_process_event(event.app, &event);
+    if (_pntr_app_script_args(tcl, argc, 1, 2, "wheel y ?x?") != TCL_OK || pntr_tcl_get_int(tcl, argv[1], &event.mouseWheel) != TCL_OK ||
+        (argc > 2 && pntr_tcl_get_int(tcl, argv[2], &event.mouseWheelX) != TCL_OK)) {
+        return TCL_ERROR;
     }
-    return NULL;
+    pntr_app_process_event(event.app, &event);
+    return TCL_OK;
 }
 
-static const char* _pntr_app_script_cursor(pntr_script* script, int argc, char** argv, const char* text) {
-    (void)text;
-    pntr_color color = (argc > 0) ? pntr_script_color(script, argv[0], "color") : PNTR_WHITE;
-    if (pntr_script_get_error(script) != NULL) {
-        return NULL;
+static TCL_Result _pntr_app_script_cursor(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    (void)userdata;
+    pntr_color color = PNTR_WHITE;
+    if (_pntr_app_script_args(tcl, argc, 0, 1, "cursor ?color?") != TCL_OK || (argc > 1 && pntr_tcl_get_color(tcl, argv[1], &color) != TCL_OK)) {
+        return TCL_ERROR;
     }
 
     // An arrow pointing up and to the left, with a dark outline so it shows on any background.
-    pntr_app* app = _pntr_app_script_app(script);
+    pntr_app* app = _pntr_app_script_app(tcl);
     int x = (int)app->mouseX, y = (int)app->mouseY;
     pntr_draw_triangle_fill(app->screen, x, y, x, y + 12, x + 8, y + 9, color);
     pntr_draw_line(app->screen, x, y, x, y + 12, PNTR_BLACK);
     pntr_draw_line(app->screen, x, y + 12, x + 8, y + 9, PNTR_BLACK);
     pntr_draw_line(app->screen, x + 8, y + 9, x, y, PNTR_BLACK);
-    return NULL;
+    return TCL_OK;
 }
 
 // Gamepad
 
-static const char* _pntr_app_script_gamepad(pntr_script* script, int argc, char** argv, const char* text) {
-    (void)text;
-    int gamepad = (argc > 1) ? pntr_script_int(script, argv[1], "index") : 0;
-    return (pntr_script_get_error(script) != NULL) ? NULL : _pntr_app_script_tap(script, "gamepad", argv[0], gamepad);
-}
-
-static const char* _pntr_app_script_gamepaddown(pntr_script* script, int argc, char** argv, const char* text) {
-    (void)text;
-    int gamepad = (argc > 1) ? pntr_script_int(script, argv[1], "index") : 0;
-    return (pntr_script_get_error(script) != NULL) ? NULL : _pntr_app_script_push_input(script, "gamepad", argv[0], gamepad, true);
-}
-
-static const char* _pntr_app_script_gamepadup(pntr_script* script, int argc, char** argv, const char* text) {
-    (void)text;
-    int gamepad = (argc > 1) ? pntr_script_int(script, argv[1], "index") : 0;
-    return (pntr_script_get_error(script) != NULL) ? NULL : _pntr_app_script_push_input(script, "gamepad", argv[0], gamepad, false);
+/**
+ * gamepad, gamepaddown and gamepadup, with the userdata saying which.
+ */
+static TCL_Result _pntr_app_script_gamepad(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    const char* which = (const char*)userdata;
+    int gamepad = 0;
+    if (argc < 2 || argc > 3) {
+        return TCL_Error(tcl, "wrong # args: should be \"%s button ?index?\"", argv[0]);
+    }
+    if (argc > 2 && pntr_tcl_get_int(tcl, argv[2], &gamepad) != TCL_OK) {
+        return TCL_ERROR;
+    }
+    if (which[0] == 't') {
+        return _pntr_app_script_tap(tcl, "gamepad", argv[1], gamepad);
+    }
+    return _pntr_app_script_push_input(tcl, "gamepad", argv[1], gamepad, which[0] == 'd');
 }
 
 /**
  * Holds an input down for the frames, then releases it for a frame.
  */
-static const char* _pntr_app_script_hold(pntr_script* script, const char* device, int argc, char** argv) {
-    int frames = _pntr_app_script_count(script, argv[1], "frames");
-    int gamepad = (argc > 2) ? pntr_script_int(script, argv[2], "index") : 0;
-    if (pntr_script_get_error(script) != NULL) {
-        return NULL;
+static TCL_Result _pntr_app_script_hold(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    (void)userdata;
+    int frames = 0;
+    int gamepad = 0;
+    if (_pntr_app_script_args(tcl, argc, 3, 4, "hold key|mouse|gamepad name frames ?index?") != TCL_OK) {
+        return TCL_ERROR;
     }
-    const char* error = _pntr_app_script_push_input(script, device, argv[0], gamepad, true);
-    if (error != NULL) {
-        return error;
+    const char* device = argv[1];
+    if (strcmp(device, "key") != 0 && strcmp(device, "mouse") != 0 && strcmp(device, "gamepad") != 0) {
+        return TCL_Error(tcl, "can't hold \"%s\", use key, mouse or gamepad", device);
     }
-    _pntr_app_script_frames(_pntr_app_script_app(script), frames);
-    _pntr_app_script_release(script, device, argv[0], gamepad);
-    return NULL;
-}
-
-static const char* _pntr_app_script_hold_key(pntr_script* script, int argc, char** argv, const char* text) {
-    (void)text;
-    return _pntr_app_script_hold(script, "key", argc, argv);
-}
-
-static const char* _pntr_app_script_hold_mouse(pntr_script* script, int argc, char** argv, const char* text) {
-    (void)text;
-    return _pntr_app_script_hold(script, "mouse", argc, argv);
-}
-
-static const char* _pntr_app_script_hold_gamepad(pntr_script* script, int argc, char** argv, const char* text) {
-    (void)text;
-    return _pntr_app_script_hold(script, "gamepad", argc, argv);
+    if (_pntr_app_script_count(tcl, argv[3], "frames", 1, &frames) != TCL_OK || (argc > 4 && pntr_tcl_get_int(tcl, argv[4], &gamepad) != TCL_OK)) {
+        return TCL_ERROR;
+    }
+    if (_pntr_app_script_push_input(tcl, device, argv[2], gamepad, true) != TCL_OK || _pntr_app_script_frames(tcl, frames) != TCL_OK) {
+        return TCL_ERROR;
+    }
+    return _pntr_app_script_release(tcl, device, argv[2], gamepad);
 }
 
 // Events
 
-static const char* _pntr_app_script_drop(pntr_script* script, int argc, char** argv, const char* text) {
-    (void)argc;
-    (void)argv;
+static TCL_Result _pntr_app_script_drop(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    (void)userdata;
+    if (_pntr_app_script_args(tcl, argc, 1, 1, "drop file") != TCL_OK) {
+        return TCL_ERROR;
+    }
     pntr_app_event event = {0};
-    event.app = _pntr_app_script_app(script);
+    event.app = _pntr_app_script_app(tcl);
     event.type = PNTR_APP_EVENTTYPE_FILE_DROPPED;
-    event.fileDropped = text;
+    event.fileDropped = argv[1];
     pntr_app_process_event(event.app, &event);
-    return NULL;
+    return TCL_OK;
 }
 
-static const char* _pntr_app_script_save(pntr_script* script, int argc, char** argv, const char* text) {
-    (void)argc;
-    (void)text;
+static TCL_Result _pntr_app_script_save(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    (void)userdata;
+    if (_pntr_app_script_args(tcl, argc, 1, 1, "save file") != TCL_OK) {
+        return TCL_ERROR;
+    }
     pntr_app_event event = {0};
-    event.app = _pntr_app_script_app(script);
+    event.app = _pntr_app_script_app(tcl);
     event.type = PNTR_APP_EVENTTYPE_SAVE;
-    pntr_app_manual_save_load_data(event.app, &event, argv[0]);
-    return NULL;
+    pntr_app_manual_save_load_data(event.app, &event, argv[1]);
+    return TCL_OK;
 }
 
-static const char* _pntr_app_script_load(pntr_script* script, int argc, char** argv, const char* text) {
-    (void)argc;
-    (void)text;
-    FILE* file = fopen(argv[0], "rb");
+static TCL_Result _pntr_app_script_load(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    (void)userdata;
+    if (_pntr_app_script_args(tcl, argc, 1, 1, "load file") != TCL_OK) {
+        return TCL_ERROR;
+    }
+    FILE* file = fopen(argv[1], "rb");
     if (file == NULL) {
-        return pntr_script_error(script, "could not open %s", argv[0]);
+        return TCL_Error(tcl, "couldn't open \"%s\"", argv[1]);
     }
     fclose(file);
 
     pntr_app_event event = {0};
-    event.app = _pntr_app_script_app(script);
+    event.app = _pntr_app_script_app(tcl);
     event.type = PNTR_APP_EVENTTYPE_LOAD;
-    pntr_app_manual_save_load_data(event.app, &event, argv[0]);
-    return NULL;
+    pntr_app_manual_save_load_data(event.app, &event, argv[1]);
+    return TCL_OK;
 }
 
-static const char* _pntr_app_script_reset(pntr_script* script, int argc, char** argv, const char* text) {
-    (void)argc;
-    (void)argv;
-    (void)text;
+/**
+ * reset and cheatreset, which have no arguments, with the event type as the userdata.
+ */
+static TCL_Result _pntr_app_script_event(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    if (argc != 1) {
+        return TCL_Error(tcl, "wrong # args: should be \"%s\"", argv[0]);
+    }
     pntr_app_event event = {0};
-    event.app = _pntr_app_script_app(script);
-    event.type = PNTR_APP_EVENTTYPE_RESET;
+    event.app = _pntr_app_script_app(tcl);
+    event.type = *(const pntr_app_event_type*)userdata;
     pntr_app_process_event(event.app, &event);
-    return NULL;
+    return TCL_OK;
 }
 
-static const char* _pntr_app_script_cheat(pntr_script* script, int argc, char** argv, const char* text) {
-    (void)text;
+static TCL_Result _pntr_app_script_cheat(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    (void)userdata;
     pntr_app_event event = {0};
-    event.app = _pntr_app_script_app(script);
+    event.app = _pntr_app_script_app(tcl);
     event.type = PNTR_APP_EVENTTYPE_CHEAT;
-    event.cheat = argv[0];
-    event.cheatIndex = (argc > 1) ? pntr_script_int(script, argv[1], "index") : 0;
-    event.cheatEnabled = (argc < 3) || strcmp(argv[2], "off") != 0;
-    if (argc > 2 && strcmp(argv[2], "on") != 0 && strcmp(argv[2], "off") != 0) {
-        return pntr_script_error(script, "use on or off, not \"%s\"", argv[2]);
+    if (_pntr_app_script_args(tcl, argc, 1, 3, "cheat code ?index? ?on|off?") != TCL_OK || (argc > 2 && pntr_tcl_get_int(tcl, argv[2], &event.cheatIndex) != TCL_OK)) {
+        return TCL_ERROR;
     }
-    if (pntr_script_get_error(script) == NULL) {
-        pntr_app_process_event(event.app, &event);
+    if (argc > 3 && strcmp(argv[3], "on") != 0 && strcmp(argv[3], "off") != 0) {
+        return TCL_Error(tcl, "use on or off, not \"%s\"", argv[3]);
     }
-    return NULL;
-}
-
-static const char* _pntr_app_script_cheatreset(pntr_script* script, int argc, char** argv, const char* text) {
-    (void)argc;
-    (void)argv;
-    (void)text;
-    pntr_app_event event = {0};
-    event.app = _pntr_app_script_app(script);
-    event.type = PNTR_APP_EVENTTYPE_CHEAT_RESET;
+    event.cheat = argv[1];
+    event.cheatEnabled = argc < 4 || strcmp(argv[3], "on") == 0;
     pntr_app_process_event(event.app, &event);
-    return NULL;
+    return TCL_OK;
 }
 
-static const char* _pntr_app_script_clipboard(pntr_script* script, int argc, char** argv, const char* text) {
-    (void)argc;
-    (void)argv;
-    pntr_app_set_clipboard(_pntr_app_script_app(script), text, 0);
-    return NULL;
-}
-
-static const char* _pntr_app_script_seed(pntr_script* script, int argc, char** argv, const char* text) {
-    (void)argc;
-    (void)text;
-    char* end = NULL;
-    unsigned long long seed = strtoull(argv[0], &end, 10);
-    if (end == argv[0] || *end != '\0') {
-        return pntr_script_error(script, "seed must be a whole number, got \"%s\"", argv[0]);
+static TCL_Result _pntr_app_script_clipboard(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    (void)userdata;
+    pntr_app* app = _pntr_app_script_app(tcl);
+    if (_pntr_app_script_args(tcl, argc, 0, 1, "clipboard ?text?") != TCL_OK) {
+        return TCL_ERROR;
     }
-    pntr_app_random_set_seed(_pntr_app_script_app(script), (uint64_t)seed);
-    return NULL;
+    if (argc > 1) {
+        pntr_app_set_clipboard(app, argv[1], 0);
+    }
+    const char* text = pntr_app_clipboard(app);
+    return TCL_SetResult(tcl, (text != NULL) ? text : "");
 }
 
-// Values
-
-static const char* _pntr_app_script_get_mouse(pntr_script* script) {
-    pntr_app* app = _pntr_app_script_app(script);
-    return pntr_script_format(script, "%d %d", (int)app->mouseX, (int)app->mouseY);
-}
-
-static const char* _pntr_app_script_get_frame(pntr_script* script) {
-    pntr_app* app = _pntr_app_script_app(script);
-    return pntr_script_format(script, "%d", ((pntr_app_script_platform*)app->platform)->frame);
-}
-
-static const char* _pntr_app_script_get_fps(pntr_script* script) {
-    return pntr_script_format(script, "%d", _pntr_app_script_app(script)->fps);
+static TCL_Result _pntr_app_script_seed(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    (void)userdata;
+    long long seed = 0;
+    if (_pntr_app_script_args(tcl, argc, 1, 1, "seed seed") != TCL_OK || TCL_GetInt(tcl, argv[1], &seed) != TCL_OK) {
+        return TCL_ERROR;
+    }
+    if (seed < 0) {
+        return TCL_Error(tcl, "seed can't be negative");
+    }
+    pntr_app_random_set_seed(_pntr_app_script_app(tcl), (uint64_t)seed);
+    return TCL_OK;
 }
 
 bool pntr_app_platform_init(pntr_app* app) {
@@ -893,60 +915,81 @@ bool pntr_app_platform_init(pntr_app* app) {
     }
     memset(platform, 0, sizeof(pntr_app_script_platform));
 
-    pntr_script* script = pntr_load_script(app->screen);
-    if (script == NULL) {
+    pntr_tcl* tcl = pntr_load_tcl(app->screen);
+    if (tcl == NULL) {
         pntr_unload_memory(platform);
         return false;
     }
-    script->userData = app;
-    platform->script = script;
+    tcl->userData = app;
+    platform->tcl = tcl;
     app->platform = platform;
 
-    // Frames
-    pntr_script_add_command(script, "frame [count]", "Run update() count times.", _pntr_app_script_frame);
-    pntr_script_add_command(script, "seconds <seconds>", "Run update() for the given time, at the application's fps.", _pntr_app_script_seconds);
-    pntr_script_add_command(script, "fps <fps>", "Set the frames per second, which sets the time step.", _pntr_app_script_fps);
-    pntr_script_add_command(script, "until <frames> <check>", "Run frames until an assertion passes, like until 120 pixel 10 10 white.", _pntr_app_script_until);
-    pntr_script_add_command(script, "size <width> <height> [color]", "Resize the screen, keeping its pixels at the top left.", _pntr_app_script_size);
-    pntr_script_add_command(script, "record <file> <frames>", "Run the frames, saving each to a numbered file, like frame%03d.png.", _pntr_app_script_record);
+    static const pntr_app_event_type reset = PNTR_APP_EVENTTYPE_RESET;
+    static const pntr_app_event_type cheatReset = PNTR_APP_EVENTTYPE_CHEAT_RESET;
+    static const int down = 1;
+    static const struct {
+        const char* name;
+        TCL_CommandFunc func;
+        const void* userdata;
+    } commands[] = {
+        // Frames
+        {"frame", _pntr_app_script_frame, NULL},
+        {"seconds", _pntr_app_script_seconds, NULL},
+        {"fps", _pntr_app_script_fps, NULL},
+        {"until", _pntr_app_script_until, NULL},
+        {"size", _pntr_app_script_size, NULL},
+        {"exit", _pntr_app_script_exit, NULL},
 
-    // Keyboard
-    pntr_script_add_command(script, "key <key>", "Tap a key, like enter, a, or shift+down. Takes two frames.", _pntr_app_script_key_tap);
-    pntr_script_add_command(script, "keydown <key>", "Press a key, without running a frame.", _pntr_app_script_keydown);
-    pntr_script_add_command(script, "keyup <key>", "Release a key, without running a frame.", _pntr_app_script_keyup);
-    pntr_script_add_command(script, "type <text>", "Tap a key for each character. Takes two frames per character.", _pntr_app_script_type);
+        // Keyboard
+        {"key", _pntr_app_script_key_tap, NULL},
+        {"keydown", _pntr_app_script_keydown, &down},
+        {"keyup", _pntr_app_script_keydown, NULL},
+        {"type", _pntr_app_script_type, NULL},
 
-    // Mouse
-    pntr_script_add_command(script, "mouse <x> <y>", "Move the mouse.", _pntr_app_script_mouse);
-    pntr_script_add_command(script, "click [x] [y] [button]", "Tap a mouse button: left, right, middle, x1 or x2. Takes two frames.", _pntr_app_script_click);
-    pntr_script_add_command(script, "mousedown [button]", "Press a mouse button, without running a frame.", _pntr_app_script_mousedown);
-    pntr_script_add_command(script, "mouseup [button]", "Release a mouse button, without running a frame.", _pntr_app_script_mouseup);
-    pntr_script_add_command(script, "drag <x1> <y1> <x2> <y2> [frames] [button]", "Press at the start, move to the end over the frames, then release.", _pntr_app_script_drag);
-    pntr_script_add_command(script, "wheel <y> [x]", "Scroll the mouse wheel.", _pntr_app_script_wheel);
-    pntr_script_add_command(script, "cursor [color]", "Draw a mouse pointer at the mouse position.", _pntr_app_script_cursor);
+        // Mouse
+        {"mouse", _pntr_app_script_mouse, NULL},
+        {"click", _pntr_app_script_click, NULL},
+        {"mousedown", _pntr_app_script_mousedown, &down},
+        {"mouseup", _pntr_app_script_mousedown, NULL},
+        {"drag", _pntr_app_script_drag, NULL},
+        {"wheel", _pntr_app_script_wheel, NULL},
+        {"cursor", _pntr_app_script_cursor, NULL},
 
-    // Gamepad
-    pntr_script_add_command(script, "gamepad <button> [index]", "Tap a gamepad button, like a, start, or lb. Takes two frames.", _pntr_app_script_gamepad);
-    pntr_script_add_command(script, "gamepaddown <button> [index]", "Press a gamepad button, without running a frame.", _pntr_app_script_gamepaddown);
-    pntr_script_add_command(script, "gamepadup <button> [index]", "Release a gamepad button, without running a frame.", _pntr_app_script_gamepadup);
-    pntr_script_add_command(script, "hold key <key> <frames>", "Hold a key down for the frames, then release it.", _pntr_app_script_hold_key);
-    pntr_script_add_command(script, "hold mouse <button> <frames>", "Hold a mouse button down for the frames, then release it.", _pntr_app_script_hold_mouse);
-    pntr_script_add_command(script, "hold gamepad <button> <frames> [index]", "Hold a gamepad button down for the frames, then release it.", _pntr_app_script_hold_gamepad);
+        // Gamepad
+        {"gamepad", _pntr_app_script_gamepad, "tap"},
+        {"gamepaddown", _pntr_app_script_gamepad, "down"},
+        {"gamepadup", _pntr_app_script_gamepad, "up"},
+        {"hold", _pntr_app_script_hold, NULL},
 
-    // Events
-    pntr_script_add_command(script, "drop <file>", "Drop a file onto the application.", _pntr_app_script_drop);
-    pntr_script_add_command(script, "save <file>", "Save the application's state to a file.", _pntr_app_script_save);
-    pntr_script_add_command(script, "load <file>", "Load the application's state from a file.", _pntr_app_script_load);
-    pntr_script_add_command(script, "reset", "Reset the application.", _pntr_app_script_reset);
-    pntr_script_add_command(script, "cheat <code> [index] [on|off]", "Enable or disable a cheat code.", _pntr_app_script_cheat);
-    pntr_script_add_command(script, "cheatreset", "Clear all cheats.", _pntr_app_script_cheatreset);
-    pntr_script_add_command(script, "clipboard <text>", "Set the clipboard text.", _pntr_app_script_clipboard);
-    pntr_script_add_command(script, "seed <seed>", "Set the random seed.", _pntr_app_script_seed);
+        // Events
+        {"drop", _pntr_app_script_drop, NULL},
+        {"save", _pntr_app_script_save, NULL},
+        {"load", _pntr_app_script_load, NULL},
+        {"reset", _pntr_app_script_event, &reset},
+        {"cheat", _pntr_app_script_cheat, NULL},
+        {"cheatreset", _pntr_app_script_event, &cheatReset},
+        {"clipboard", _pntr_app_script_clipboard, NULL},
+        {"seed", _pntr_app_script_seed, NULL},
+    };
+    bool created = true;
+    for (size_t i = 0; i < sizeof(commands) / sizeof(commands[0]); i++) {
+        created &= TCL_CreateCommand(tcl->tcl, commands[i].name, commands[i].func, (void*)commands[i].userdata, NULL) != 0;
+    }
 
-    // Values
-    pntr_script_add_value(script, "mouse", "assert mouse <x> <y>", "The mouse position.", _pntr_app_script_get_mouse);
-    pntr_script_add_value(script, "frame", "assert frame <frame>", "How many frames have run.", _pntr_app_script_get_frame);
-    pntr_script_add_value(script, "fps", "assert fps <fps>", "The frames per second.", _pntr_app_script_get_fps);
+    // record, in Tcl.
+    created &= TCL_Eval(tcl->tcl,
+        "proc record {pattern frames} {\n"
+        "    for {set i 0} {$i < $frames} {incr i} {\n"
+        "        frame\n"
+        "        screenshot [format $pattern $i]\n"
+        "    }\n"
+        "}") == TCL_OK;
+    if (!created) {
+        pntr_unload_tcl(tcl);
+        pntr_unload_memory(platform);
+        app->platform = NULL;
+        return false;
+    }
 
     // The core's fixed random seed is kept, so runs are repeatable.
     return true;
@@ -957,29 +1000,51 @@ void pntr_app_platform_close(pntr_app* app) {
         return;
     }
     pntr_app_script_platform* platform = (pntr_app_script_platform*)app->platform;
-    pntr_unload_script(platform->script);
+    pntr_unload_tcl(platform->tcl);
     pntr_unload_memory(platform);
     app->platform = NULL;
 }
 
 /**
- * The main entry point of the application, which runs the commands.
+ * Reads all of stdin, to free with free().
+ */
+static char* _pntr_app_script_read_stdin(void) {
+    size_t length = 0;
+    size_t capacity = 4096;
+    char* text = (char*)malloc(capacity);
+    while (text != NULL) {
+        length += fread(text + length, 1, capacity - length - 1, stdin);
+        if (length + 1 < capacity) {
+            break;
+        }
+        capacity *= 2;
+        char* grown = (char*)realloc(text, capacity);
+        if (grown == NULL) {
+            free(text);
+            return NULL;
+        }
+        text = grown;
+    }
+    if (text != NULL) {
+        text[length] = '\0';
+    }
+    return text;
+}
+
+/**
+ * The main entry point of the application, which runs the script.
  *
  * @see PNTR_APP_MAIN
  */
 int main(int argc, char* argv[]) {
     const char* fileName = NULL;
     bool update = false;
-    bool failFast = false;
     for (int i = 1; i < argc; i++) {
         if (strncmp(argv[i], "--script=", 9) == 0) {
             fileName = argv[i] + 9;
         }
         else if (strcmp(argv[i], "--update") == 0) {
             update = true;
-        }
-        else if (strcmp(argv[i], "--fail-fast") == 0) {
-            failFast = true;
         }
     }
 
@@ -988,25 +1053,29 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    pntr_script* script = pntr_app_script(&app);
-    script->update = update;
-    script->failFast = failFast;
+    pntr_tcl* tcl = pntr_app_script(&app);
+    tcl->update = update;
 
-    // Commands come from the script, or from stdin.
+    // The script is in a file, or comes from stdin.
+    bool succeeded = false;
     if (fileName != NULL) {
-        pntr_script_run_file(script, fileName);
+        succeeded = pntr_tcl_eval_file(tcl, fileName);
     }
     else {
-        char line[PNTR_SCRIPT_LINE_LENGTH];
-        while (!script->stopped && fgets(line, sizeof(line), stdin) != NULL) {
-            script->line++;
-            pntr_script_run_line(script, line);
-        }
+        char* script = _pntr_app_script_read_stdin();
+        succeeded = script != NULL && pntr_tcl_eval(tcl, script);
+        free(script);
     }
 
-    bool failed = script->failed;
+    // Stopping, from exit or the application closing, isn't a failure.
+    pntr_app_script_platform* platform = (pntr_app_script_platform*)app.platform;
+    int exitCode = platform->stopped ? platform->exitCode : (succeeded ? 0 : 1);
+    if (!succeeded && !platform->stopped) {
+        fflush(stdout);
+        fprintf(stderr, "%s\n", pntr_tcl_error(tcl));
+    }
     pntr_app_close(&app);
-    return failed ? 1 : 0;
+    return exitCode;
 }
 
 #endif  // PNTR_APP_SCRIPT_IMPLEMENTATION_ONCE

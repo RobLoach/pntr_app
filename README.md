@@ -158,48 +158,55 @@ cmake --build build
 
 ### Script
 
-Define `PNTR_APP_SCRIPT` to run without a window, driven by [pntr_script](https://github.com/RobLoach/pntr/blob/master/pntr_script.h) commands from stdin or a `--script=FILE`. Frames only advance when a command asks for them, so the same commands always produce the same pixels. Use it to test with assertions and reference images, to record screenshots and GIF frames for documentation, or to let another program drive the application.
+Define `PNTR_APP_SCRIPT` to run without a window, driven by a [Tcl](https://www.tcl-lang.org/) script from stdin or a `--script=FILE`. It runs on [pntr_tcl](https://github.com/RobLoach/pntr/blob/master/extensions/pntr_tcl.h), with the screen as its image, so scripts have variables, loops, procedures and `format`. Frames only advance when a command asks for them, so the same script always produces the same pixels. Use it to test with assertions and reference images, or to record screenshots and GIF frames for documentation.
 
 ``` bash
-# Commands from stdin, each replying with "ok" or "error: <reason>".
+# A script from stdin.
 printf 'frame 10\nkey space\nframe 5\nscreenshot out.png 2\n' | ./build/example/pntr_app_example_script
 
-# Commands from a script, where errors say which line they're on, like "error: test.txt:5: ...".
-# Use --fail-fast to stop at the first error, and --update to save new reference images.
-./build/example/pntr_app_example_script --fail-fast --script=test.txt
+# A script from a file, where errors say which line they're on, like "test.tcl:5: ...".
+# Use --update to save new reference images.
+./build/example/pntr_app_example_script --script=test.tcl
 ```
 
-``` bash
-# test.txt
+``` tcl
+# test.tcl
 frame 30
-until 120 pixel 10 10 white
+until 120 {assert pixel 10 10 white}
 drag 40 80 200 60 20
 hold key right 15
 type hello
 assert pixel 0 0 #000000
 assert image expected.png 2 diff.png
+assert {[frame 0] > 100}
 record frames/%03d.png 60
+
+# Walk right, saving a screenshot every 10 frames.
+for {set i 0} {$i < 5} {incr i} {
+    hold key right 10
+    screenshot [format walk_%d.png $i]
+}
 
 # Draw on top of the screen, then save it.
 cursor
 rect 10 10 100 20 red 2
-text 12 40 yellow Look here
+text 12 40 yellow "Look here"
 screenshot annotated.png
 ```
 
-Along with pntr_script's drawing, image and assertion commands, the application gets commands for frames, the keyboard, the mouse, gamepads, file drops, save states and cheats. `help` lists them all, and [pntr_app_script.h](include/pntr_app_script.h) describes each one.
+Along with Tcl, and pntr_tcl's drawing, image and assertion commands, the application gets commands for frames, the keyboard, the mouse, gamepads, file drops, save states and cheats. [pntr_app_script.h](include/pntr_app_script.h) describes each one.
 
-Add the application's own commands and values with `pntr_app_script()`, which is NULL on other platforms:
+Add the application's own commands with `pntr_app_script()`, which is NULL on other platforms:
 
 ``` c
-static const char* get_score(pntr_script* script) {
-    return pntr_script_format(script, "%d", score);
+static TCL_Result get_score(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    return TCL_SetInt(tcl, score);
 }
 
 bool Init(pntr_app* app) {
-    pntr_script* script = pntr_app_script(app);
-    if (script != NULL) {
-        pntr_script_add_value(script, "score", "assert score <score>", "The player's score.", get_score);
+    pntr_tcl* tcl = pntr_app_script(app);
+    if (tcl != NULL) {
+        TCL_CreateCommand(tcl->tcl, "score", get_score, NULL, NULL); // assert {[score] > 10}
     }
     return true;
 }

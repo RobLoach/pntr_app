@@ -1,4 +1,4 @@
-// Runs with the commands in pntr_app_script_test.txt, and checks what they did.
+// Runs with the script in pntr_app_script_test.tcl, and checks what it did.
 #define PNTR_APP_IMPLEMENTATION
 #define PNTR_APP_SCRIPT
 #define PNTR_ENABLE_DEFAULT_FONT
@@ -138,16 +138,19 @@ static void Event(pntr_app* app, pntr_app_event* event) {
 }
 
 /**
- * The typed text, as a script value, added through pntr_app_script().
+ * The typed text, as a command added through pntr_app_script().
  */
-static const char* get_typed(pntr_script* script) {
-    return pntr_script_format(script, "%s", typed);
+static TCL_Result get_typed(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    (void)argc;
+    (void)argv;
+    (void)userdata;
+    return TCL_SetResult(tcl, typed);
 }
 
 static bool Init(pntr_app* app) {
-    pntr_script* script = pntr_app_script(app);
-    ASSERT(script != NULL);
-    ASSERT(pntr_script_add_value(script, "typed", "assert typed <text>", "The text typed so far.", get_typed));
+    pntr_tcl* tcl = pntr_app_script(app);
+    ASSERT(tcl != NULL);
+    ASSERT(TCL_CreateCommand(tcl->tcl, "typed", get_typed, NULL, NULL));
     return true;
 }
 
@@ -163,8 +166,8 @@ static void Close(pntr_app* app) {
         return;
     }
 
-    // frame 3, key a, key shift+down, text "Hi 2", click, gamepad, frame, frame, hold key,
-    // hold gamepad, drag, until, seconds 0.5 at 60 fps, seconds 1 at 30 fps, frame, record, include
+    // frame 3, key a, key shift+down, type "Hi 2", click, gamepad, frame, frame, hold key,
+    // hold gamepad, drag, until, seconds 0.5 at 60 fps, seconds 1 at 30 fps, frame, record, source
     ASSERT(frames == 3 + 2 + 2 + 4 * 2 + 2 + 2 + 1 + 1 + 6 + 4 + 6 + 4 + 30 + 30 + 1 + 3 + 2);
     ASSERT(strcmp(typed, "aHi 2bc") == 0); // key a, type Hi 2, keydown b, hold key c
     ASSERT(shiftDownCount == 1);
@@ -211,7 +214,7 @@ static void Close(pntr_app* app) {
     ASSERT(pntr_image_get_color(drawn, 3, 3).value == PNTR_GREEN.value);
     ASSERT(pntr_image_get_color(drawn, 31, 0).value == PNTR_WHITE.value);
 
-    // The text is drawn in white, past the first word of the command.
+    // The text is drawn in white.
     int textPixels = 0;
     for (int y = 4; y < 12; y++) {
         for (int x = 8; x < 20; x++) {
@@ -227,7 +230,7 @@ static void Close(pntr_app* app) {
 }
 
 pntr_app Main(int argc, char* argv[]) {
-    const char* script = "pntr_app_script_test.txt";
+    const char* script = "pntr_app_script_test.tcl";
     size_t length = (argc > 1) ? strlen(argv[1]) : 0;
     checkResults = length >= strlen(script) && strcmp(argv[1] + length - strlen(script), script) == 0;
 
