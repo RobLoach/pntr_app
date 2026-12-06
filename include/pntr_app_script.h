@@ -308,13 +308,26 @@ static pntr_app_mouse_button _pntr_app_script_mouse_button(const char* name) {
     return PNTR_APP_MOUSE_BUTTON_UNKNOWN;
 }
 
+static bool _pntr_app_script_is_modifier(pntr_app_key key) {
+    return key >= PNTR_APP_KEY_LEFT_SHIFT && key <= PNTR_APP_KEY_RIGHT_SUPER;
+}
+
+/**
+ * Which keys of a combination like "shift+down" to press or release.
+ */
+typedef enum _pntr_app_script_keys {
+    _PNTR_APP_SCRIPT_KEYS_ALL,
+    _PNTR_APP_SCRIPT_KEYS_MAIN, /** All but the modifiers, like down in "shift+down". */
+    _PNTR_APP_SCRIPT_KEYS_MODIFIERS, /** Only the modifiers, like shift in "shift+down". */
+} _pntr_app_script_keys;
+
 /**
  * Presses or releases a key combination like "shift+down". Modifiers are pressed first, and
  * released last.
  *
  * @return False if any of the keys are unknown, in which case nothing is pushed.
  */
-static bool _pntr_app_script_push_keys(pntr_app* app, const char* combo, bool down) {
+static bool _pntr_app_script_push_keys(pntr_app* app, const char* combo, bool down, _pntr_app_script_keys which) {
     pntr_app_key keys[8];
     int count = 0;
     const char* start = combo;
@@ -344,6 +357,10 @@ static bool _pntr_app_script_push_keys(pntr_app* app, const char* combo, bool do
     event.type = down ? PNTR_APP_EVENTTYPE_KEY_DOWN : PNTR_APP_EVENTTYPE_KEY_UP;
     for (int i = 0; i < count; i++) {
         event.key = keys[down ? i : count - 1 - i];
+        bool modifier = _pntr_app_script_is_modifier(event.key);
+        if ((which == _PNTR_APP_SCRIPT_KEYS_MAIN && modifier) || (which == _PNTR_APP_SCRIPT_KEYS_MODIFIERS && !modifier)) {
+            continue;
+        }
         pntr_app_process_event(app, &event);
     }
     return true;
@@ -374,7 +391,7 @@ static void _pntr_app_script_push_mouse_button(pntr_app* app, pntr_app_mouse_but
 static const char* _pntr_app_script_push_input(pntr_script* script, const char* device, const char* name, int gamepad, bool down) {
     pntr_app* app = _pntr_app_script_app(script);
     if (strcmp(device, "key") == 0) {
-        return _pntr_app_script_push_keys(app, name, down) ? NULL : pntr_script_error(script, "unknown key \"%s\"", name);
+        return _pntr_app_script_push_keys(app, name, down, _PNTR_APP_SCRIPT_KEYS_ALL) ? NULL : pntr_script_error(script, "unknown key \"%s\"", name);
     }
     if (strcmp(device, "mouse") == 0) {
         pntr_app_mouse_button button = _pntr_app_script_mouse_button(name);
@@ -402,6 +419,22 @@ static const char* _pntr_app_script_push_input(pntr_script* script, const char* 
 }
 
 /**
+ * Releases an input after a frame. Modifiers like shift stay held through that frame, so the
+ * application sees "down released while shift is held" for "shift+down", and are released after.
+ */
+static void _pntr_app_script_release(pntr_script* script, const char* device, const char* name, int gamepad) {
+    pntr_app* app = _pntr_app_script_app(script);
+    if (strcmp(device, "key") == 0) {
+        _pntr_app_script_push_keys(app, name, false, _PNTR_APP_SCRIPT_KEYS_MAIN);
+        _pntr_app_script_frames(app, 1);
+        _pntr_app_script_push_keys(app, name, false, _PNTR_APP_SCRIPT_KEYS_MODIFIERS);
+        return;
+    }
+    _pntr_app_script_push_input(script, device, name, gamepad, false);
+    _pntr_app_script_frames(app, 1);
+}
+
+/**
  * Taps an input: pressed for a frame, then released for a frame.
  */
 static const char* _pntr_app_script_tap(pntr_script* script, const char* device, const char* name, int gamepad) {
@@ -410,8 +443,7 @@ static const char* _pntr_app_script_tap(pntr_script* script, const char* device,
         return error;
     }
     _pntr_app_script_frames(_pntr_app_script_app(script), 1);
-    _pntr_app_script_push_input(script, device, name, gamepad, false);
-    _pntr_app_script_frames(_pntr_app_script_app(script), 1);
+    _pntr_app_script_release(script, device, name, gamepad);
     return NULL;
 }
 
@@ -718,8 +750,7 @@ static const char* _pntr_app_script_hold(pntr_script* script, const char* device
         return error;
     }
     _pntr_app_script_frames(_pntr_app_script_app(script), frames);
-    _pntr_app_script_push_input(script, device, argv[0], gamepad, false);
-    _pntr_app_script_frames(_pntr_app_script_app(script), 1);
+    _pntr_app_script_release(script, device, argv[0], gamepad);
     return NULL;
 }
 

@@ -19,6 +19,7 @@
 static int frames = 0;
 static char typed[32] = {0};
 static int shiftDownCount = 0;
+static int shiftDownReleasedCount = 0;
 static int rightClickCount = 0;
 static int wheel = 0;
 static int startCount = 0;
@@ -62,6 +63,9 @@ static bool Update(pntr_app* app, pntr_image* screen) {
 
     if (pntr_app_key_pressed(app, PNTR_APP_KEY_DOWN) && shift) {
         shiftDownCount++;
+    }
+    if (pntr_app_key_released(app, PNTR_APP_KEY_DOWN) && shift) {
+        shiftDownReleasedCount++;
     }
     if (pntr_app_mouse_button_pressed(app, PNTR_APP_MOUSE_BUTTON_RIGHT)) {
         ASSERT(pntr_app_mouse_x(app) == 10.0f && pntr_app_mouse_y(app) == 5.0f);
@@ -164,6 +168,7 @@ static void Close(pntr_app* app) {
     ASSERT(frames == 3 + 2 + 2 + 4 * 2 + 2 + 2 + 1 + 1 + 6 + 4 + 6 + 4 + 30 + 30 + 1 + 3 + 2);
     ASSERT(strcmp(typed, "aHi 2bc") == 0); // key a, type Hi 2, keydown b, hold key c
     ASSERT(shiftDownCount == 1);
+    ASSERT(shiftDownReleasedCount == 1); // Down is released while shift is still held, like a keyboard does.
     ASSERT(rightClickCount == 1);
     ASSERT(wheel == -1);
     ASSERT(startCount == 1);
