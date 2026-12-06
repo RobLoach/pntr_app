@@ -158,7 +158,7 @@ cmake --build build
 
 ### TCL
 
-Define `PNTR_APP_TCL` to run without a window, driven by a [Tcl](https://www.tcl-lang.org/) script from stdin or a `--script=FILE`. It runs on [pntr_tcl](https://github.com/RobLoach/pntr/blob/master/extensions/pntr_tcl.h), with the screen as its image, so scripts have variables, loops, procedures and `format`. Frames only advance when a command asks for them, so the same script always produces the same pixels. Use it to test with assertions and reference images, or to record screenshots and GIF frames for documentation.
+Define `PNTR_APP_TCL` to run without a window, driven by a [Tcl](https://www.tcl-lang.org/) script from stdin or a `--script=FILE`. It runs on [pntr_tcl](include/external/pntr_tcl.h), with the screen as its image, so scripts have variables, loops, procedures and `format`. Frames only advance when a command asks for them, so the same script always produces the same pixels. Use it to test with assertions and reference images, or to record screenshots and GIF frames for documentation.
 
 ``` bash
 # Commands from stdin, each running once it's complete, and replying with a line: its result,

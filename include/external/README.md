@@ -13,6 +13,8 @@ Every licence below is the one the file declares in its own header comment.
 | `pico_b64.h` | pico_headers | https://github.com/empyreanx/pico_headers (*) | MIT. Copyright (c) 2022 James McLean, (c) 2014 Little Star Media, Inc. (Joseph Werle). |
 | `prand.h` | prand | https://github.com/RobLoach/prand | zlib/libpng. Copyright (c) 2026 Ramon Santamaria (@raysan5), Rob Loach (@RobLoach). |
 | `emscripten_clipboard.h` | emscripten_clipboard | https://github.com/RobLoach/emscripten_clipboard | zlib/libpng. Copyright 2024 Rob Loach (@RobLoach). |
+| `pntr_tcl.h` | pntr_tcl | https://github.com/RobLoach/pntr_tcl | zlib/libpng. Copyright (c) 2026 Rob Loach (@RobLoach). |
+| `MicroTCL.h` | MicroTCL | https://github.com/RobLoach/MicroTCL | zlib/libpng. Copyright (c) 2026 Rob Loach (@RobLoach). |
 
 Notes:
 
