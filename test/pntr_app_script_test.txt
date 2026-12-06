@@ -17,6 +17,10 @@ assert typed aHi 2bc
 hold gamepad x 3 2
 drag 0 0 20 10 4
 
+# Waiting: already true, and true after 4 more frames.
+until 10 typed aHi 2bc
+until 10 frame 41
+
 # Time
 seconds 0.5
 fps 30
@@ -67,7 +71,7 @@ screenshot pntr_app_script_test_draw.png
 
 # Script
 include pntr_app_script_test_include.txt
-assert frame 103
+assert frame 107
 echo done
 quit
 

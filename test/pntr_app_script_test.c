@@ -160,8 +160,8 @@ static void Close(pntr_app* app) {
     }
 
     // frame 3, key a, key shift+down, text "Hi 2", click, gamepad, frame, frame, hold key,
-    // hold gamepad, drag, seconds 0.5 at 60 fps, seconds 1 at 30 fps, frame, record, include
-    ASSERT(frames == 3 + 2 + 2 + 4 * 2 + 2 + 2 + 1 + 1 + 6 + 4 + 6 + 30 + 30 + 1 + 3 + 2);
+    // hold gamepad, drag, until, seconds 0.5 at 60 fps, seconds 1 at 30 fps, frame, record, include
+    ASSERT(frames == 3 + 2 + 2 + 4 * 2 + 2 + 2 + 1 + 1 + 6 + 4 + 6 + 4 + 30 + 30 + 1 + 3 + 2);
     ASSERT(strcmp(typed, "aHi 2bc") == 0); // key a, type Hi 2, keydown b, hold key c
     ASSERT(shiftDownCount == 1);
     ASSERT(rightClickCount == 1);

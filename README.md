@@ -172,6 +172,7 @@ printf 'frame 10\nkey space\nframe 5\nscreenshot out.png 2\n' | ./build/example/
 ``` bash
 # test.txt
 frame 30
+until 120 pixel 10 10 white
 drag 40 80 200 60 20
 hold key right 15
 type hello

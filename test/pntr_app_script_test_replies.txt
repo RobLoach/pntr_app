@@ -5,6 +5,8 @@ get frame
 get size
 mouse 3 4
 get mouse
+until 3 frame 99
+until 3 nothing
 assert pixel 0 0 white
 assert size 64 32
 assert size 1 2

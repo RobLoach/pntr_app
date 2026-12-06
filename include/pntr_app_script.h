@@ -18,7 +18,9 @@
  *     frame [count]                      Run update() count times. Defaults to 1.
  *     seconds <seconds>                  Run update() for the given time, at the application's fps.
  *     fps <fps>                          Set the frames per second, which sets the time step.
- *     size <width> <height>              Resize the screen.
+ *     until <frames> <check>             Run frames until an assertion passes, like "until 120 pixel 10 10 white",
+ *                                        failing if it still doesn't after the frames.
+ *     size <width> <height> [color]      Resize the screen, keeping its pixels at the top left, like pntr_script.
  *     record <file> <frames>             Run the frames, saving each to a numbered file, like frame%03d.png.
  *
  * Keyboard
@@ -462,14 +464,53 @@ static const char* _pntr_app_script_fps(pntr_script* script, int argc, char** ar
 }
 
 static const char* _pntr_app_script_size(pntr_script* script, int argc, char** argv, const char* text) {
-    (void)argc;
     (void)text;
     int width = _pntr_app_script_count(script, argv[0], "width");
     int height = _pntr_app_script_count(script, argv[1], "height");
+    pntr_color fill = (argc > 2) ? pntr_script_color(script, argv[2], "color") : PNTR_BLANK;
     if (pntr_script_get_error(script) != NULL) {
         return NULL;
     }
-    return pntr_app_set_size(_pntr_app_script_app(script), width, height) ? NULL : "could not resize";
+
+    // Like pntr_script's size, the canvas is resized in place, then the application is told.
+    pntr_app* app = _pntr_app_script_app(script);
+    if (!pntr_image_resize_canvas(app->screen, width, height, 0, 0, fill)) {
+        return pntr_script_error(script, "could not resize to %dx%d", width, height);
+    }
+    app->width = app->screen->width;
+    app->height = app->screen->height;
+    return NULL;
+}
+
+static const char* _pntr_app_script_until(pntr_script* script, int argc, char** argv, const char* text) {
+    (void)argc;
+    int frames = _pntr_app_script_count(script, argv[0], "frames");
+    if (pntr_script_get_error(script) != NULL) {
+        return NULL;
+    }
+
+    // The check is an assertion, like "pixel 10 10 white" for "assert pixel 10 10 white".
+    char check[PNTR_SCRIPT_LINE_LENGTH];
+    const char* rest = text + strspn(text, " \t");
+    rest += strcspn(rest, " \t");
+    snprintf(check, sizeof(check), "assert %s", rest + strspn(rest, " \t"));
+
+    pntr_app* app = _pntr_app_script_app(script);
+    const char* error = pntr_script_check(script, check);
+
+    // A typo or a missing argument won't start passing, so don't wait for it.
+    if (error != NULL && (strncmp(error, "unknown command", 15) == 0 || strncmp(error, "usage: ", 7) == 0)) {
+        return pntr_script_error(script, "%s", error);
+    }
+
+    for (int i = 0; i < frames && error != NULL && !script->stopped; i++) {
+        _pntr_app_script_frames(app, 1);
+        error = pntr_script_check(script, check);
+    }
+    if (error != NULL) {
+        return pntr_script_error(script, "still failing after %d frames: %s", frames, error);
+    }
+    return NULL;
 }
 
 static const char* _pntr_app_script_record(pntr_script* script, int argc, char** argv, const char* text) {
@@ -834,7 +875,8 @@ bool pntr_app_platform_init(pntr_app* app) {
     pntr_script_add_command(script, "frame [count]", "Run update() count times.", _pntr_app_script_frame);
     pntr_script_add_command(script, "seconds <seconds>", "Run update() for the given time, at the application's fps.", _pntr_app_script_seconds);
     pntr_script_add_command(script, "fps <fps>", "Set the frames per second, which sets the time step.", _pntr_app_script_fps);
-    pntr_script_add_command(script, "size <width> <height>", "Resize the screen.", _pntr_app_script_size);
+    pntr_script_add_command(script, "until <frames> <check>", "Run frames until an assertion passes, like until 120 pixel 10 10 white.", _pntr_app_script_until);
+    pntr_script_add_command(script, "size <width> <height> [color]", "Resize the screen, keeping its pixels at the top left.", _pntr_app_script_size);
     pntr_script_add_command(script, "record <file> <frames>", "Run the frames, saving each to a numbered file, like frame%03d.png.", _pntr_app_script_record);
 
     // Keyboard
