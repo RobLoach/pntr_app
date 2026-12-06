@@ -66,7 +66,7 @@ PNTR_APP_LIBRETRO
 PNTR_APP_CLI
 PNTR_APP_WEB
 PNTR_APP_ESP32
-PNTR_APP_SCRIPT
+PNTR_APP_TCL
 ```
 
 ## API
@@ -156,17 +156,17 @@ cmake -B build -DPNTR_APP_BUILD_EXAMPLE_SDL=false -DPNTR_APP_BUILD_EXAMPLE_RAYLI
 cmake --build build
 ```
 
-### Script
+### TCL
 
-Define `PNTR_APP_SCRIPT` to run without a window, driven by a [Tcl](https://www.tcl-lang.org/) script from stdin or a `--script=FILE`. It runs on [pntr_tcl](https://github.com/RobLoach/pntr/blob/master/extensions/pntr_tcl.h), with the screen as its image, so scripts have variables, loops, procedures and `format`. Frames only advance when a command asks for them, so the same script always produces the same pixels. Use it to test with assertions and reference images, or to record screenshots and GIF frames for documentation.
+Define `PNTR_APP_TCL` to run without a window, driven by a [Tcl](https://www.tcl-lang.org/) script from stdin or a `--script=FILE`. It runs on [pntr_tcl](https://github.com/RobLoach/pntr/blob/master/extensions/pntr_tcl.h), with the screen as its image, so scripts have variables, loops, procedures and `format`. Frames only advance when a command asks for them, so the same script always produces the same pixels. Use it to test with assertions and reference images, or to record screenshots and GIF frames for documentation.
 
 ``` bash
 # A script from stdin.
-printf 'frame 10\nkey space\nframe 5\nscreenshot out.png 2\n' | ./build/example/pntr_app_example_script
+printf 'frame 10\nkey space\nframe 5\nscreenshot out.png 2\n' | ./build/example/pntr_app_example_tcl
 
 # A script from a file, where errors say which line they're on, like "test.tcl:5: ...".
 # Use --update to save new reference images.
-./build/example/pntr_app_example_script --script=test.tcl
+./build/example/pntr_app_example_tcl --script=test.tcl
 ```
 
 ``` tcl
@@ -194,9 +194,9 @@ text 12 40 yellow "Look here"
 screenshot annotated.png
 ```
 
-Along with Tcl, and pntr_tcl's drawing, image and assertion commands, the application gets commands for frames, the keyboard, the mouse, gamepads, file drops, save states and cheats. [pntr_app_script.h](include/pntr_app_script.h) describes each one.
+Along with Tcl, and pntr_tcl's drawing, image and assertion commands, the application gets commands for frames, the keyboard, the mouse, gamepads, file drops, save states and cheats. [pntr_app_tcl.h](include/pntr_app_tcl.h) describes each one.
 
-Add the application's own commands with `pntr_app_script()`, which is NULL on other platforms:
+Add the application's own commands with `pntr_app_tcl()`, which is NULL on other platforms:
 
 ``` c
 static TCL_Result get_score(TCL* tcl, int argc, const char* argv[], void* userdata) {
@@ -204,7 +204,7 @@ static TCL_Result get_score(TCL* tcl, int argc, const char* argv[], void* userda
 }
 
 bool Init(pntr_app* app) {
-    pntr_tcl* tcl = pntr_app_script(app);
+    pntr_tcl* tcl = pntr_app_tcl(app);
     if (tcl != NULL) {
         TCL_CreateCommand(tcl->tcl, "score", get_score, NULL, NULL); // assert {[score] > 10}
     }

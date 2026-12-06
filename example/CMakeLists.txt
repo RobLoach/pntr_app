@@ -149,16 +149,16 @@ if (PNTR_APP_BUILD_EXAMPLE_CLI AND NOT EMSCRIPTEN)
 endif()
 
 # Script
-if (PNTR_APP_BUILD_EXAMPLE_SCRIPT AND NOT EMSCRIPTEN)
-    add_executable(pntr_app_example_script pntr_app_example.c)
-    target_link_libraries(pntr_app_example_script PUBLIC pntr pntr_app)
-    target_compile_definitions(pntr_app_example_script PUBLIC PNTR_APP_SCRIPT)
-    set_property(TARGET pntr_app_example_script PROPERTY C_STANDARD 11)
+if (PNTR_APP_BUILD_EXAMPLE_TCL AND NOT EMSCRIPTEN)
+    add_executable(pntr_app_example_tcl pntr_app_example.c)
+    target_link_libraries(pntr_app_example_tcl PUBLIC pntr pntr_app)
+    target_compile_definitions(pntr_app_example_tcl PUBLIC PNTR_APP_TCL)
+    set_property(TARGET pntr_app_example_tcl PROPERTY C_STANDARD 11)
     # Strict Warnings and Errors
     if(MSVC)
-        target_compile_options(pntr_app_example_script PRIVATE /W4 /WX)
+        target_compile_options(pntr_app_example_tcl PRIVATE /W4 /WX)
     else()
-        target_compile_options(pntr_app_example_script PRIVATE -Wall -Wextra -Wpedantic -Werror)
+        target_compile_options(pntr_app_example_tcl PRIVATE -Wall -Wextra -Wpedantic -Werror)
     endif()
 endif()
 

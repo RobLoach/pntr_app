@@ -12,8 +12,8 @@ check {click 1 2 bogus}
 check {gamepad a 9}
 check {hold nothing a 2}
 check {cheat ABC 1 maybe}
-check {load pntr_app_script_test_missing.sav}
+check {load pntr_app_tcl_test_missing.sav}
 check {type "\t"}
 check {arc 1 2}
-check {source pntr_app_script_test_recursive.tcl}
+check {source pntr_app_tcl_test_recursive.tcl}
 puts [frame 0]

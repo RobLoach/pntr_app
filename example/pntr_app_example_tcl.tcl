@@ -1,7 +1,7 @@
-# Plays the example with pntr_app_example_script, saving screenshots to screenshots/.
+# Plays the example with pntr_app_example_tcl, saving screenshots to screenshots/.
 #
 #     mkdir -p screenshots
-#     ./pntr_app_example_script --script=pntr_app_example_script.tcl
+#     ./pntr_app_example_tcl --script=pntr_app_example_tcl.tcl
 
 frame 30
 assert {[size] eq "256 144"}

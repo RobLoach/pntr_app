@@ -1,4 +1,4 @@
-# The script for pntr_app_script_test.c, which checks what it did.
+# The script for pntr_app_tcl_test.c, which checks what it did.
 
 # Input
 frame 3
@@ -34,27 +34,27 @@ cheatreset
 reset
 clipboard "hello world"
 assert {[clipboard] eq "hello world"}
-save pntr_app_script_test.sav
-load pntr_app_script_test.sav
+save pntr_app_tcl_test.sav
+load pntr_app_tcl_test.sav
 seed 1234
 
 # Screen
 size 32 16
 frame
-screenshot pntr_app_script_test.png
-screenshot pntr_app_script_test_2x.png 2
+screenshot pntr_app_tcl_test.png
+screenshot pntr_app_tcl_test_2x.png 2
 assert pixel 0 0 #e62937
-assert image pntr_app_script_test.png
+assert image pntr_app_tcl_test.png
 assert {[size] eq "32 16"}
 lassign [mouse] x y
 assert {$x == 20 && $y == 10}
 assert {[fps] == 30}
-record pntr_app_script_test_%02d.png 3
+record pntr_app_tcl_test_%02d.png 3
 puts [ascii 16]
 
 # Drawing, on a larger screen
 size 64 32
-image pntr_app_script_test.png 0 0
+image pntr_app_tcl_test.png 0 0
 rect 0 0 32 16 white
 fillrect 2 2 4 4 green
 line 0 15 31 15 blue 2
@@ -69,10 +69,10 @@ assert pixel 3 3 green
 assert pixel 34 3 yellow
 assert pixel 48 28 purple
 assert pixel 60 6 pink
-screenshot pntr_app_script_test_draw.png
+screenshot pntr_app_tcl_test_draw.png
 
 # Scripts
-source pntr_app_script_test_source.tcl
+source pntr_app_tcl_test_source.tcl
 assert {[frame 0] == 107}
 puts [format "done after %d frames" [frame 0]]
 exit

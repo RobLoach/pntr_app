@@ -10,7 +10,7 @@
 *   CONFIGURATION:
 *       PNTR_APP_CLI
 *       PNTR_APP_ESP32
-*       PNTR_APP_SCRIPT
+*       PNTR_APP_TCL
 *       PNTR_APP_SDL
 *       PNTR_APP_LIBRETRO
 *       PNTR_APP_RAYLIB
@@ -786,18 +786,18 @@ typedef enum pntr_app_feature {
 PNTR_APP_API bool pntr_app_has_feature(pntr_app* app, pntr_app_feature feature);
 
 /**
- * Gets the Tcl interpreter that drives the application, on the script platform.
+ * Gets the Tcl interpreter that drives the application, on the TCL platform.
  *
  * Use it in init() to add the application's own commands, with TCL_CreateCommand() on its tcl.
  *
  * @param app The application to act on.
  *
- * @return The pntr_tcl, or NULL when not running on the script platform.
+ * @return The pntr_tcl, or NULL when not running on the TCL platform.
  *
- * @see PNTR_APP_SCRIPT
- * @see pntr_app_script.h
+ * @see PNTR_APP_TCL
+ * @see pntr_app_tcl.h
  */
-PNTR_APP_API struct pntr_tcl* pntr_app_script(pntr_app* app);
+PNTR_APP_API struct pntr_tcl* pntr_app_tcl(pntr_app* app);
 
 /**
  * Work out where a screen should be drawn inside a surface, keeping its aspect ratio.
@@ -967,7 +967,7 @@ PNTR_APP_API bool pntr_app_save_header_read(const void* data, size_t size, size_
 #define PNTR_APP_HEADER_ONLY
 #include "pntr_app_cli.h"
 #include "pntr_app_esp32.h"
-#include "pntr_app_script.h"
+#include "pntr_app_tcl.h"
 #include "pntr_app_libretro.h"
 #include "pntr_app_raylib.h"
 #include "pntr_app_rgfw.h"
@@ -1046,7 +1046,7 @@ pntr_app PNTR_APP_MAIN(int argc, char* argv[]);
 
 #include "pntr_app_cli.h"
 #include "pntr_app_esp32.h"
-#include "pntr_app_script.h"
+#include "pntr_app_tcl.h"
 #include "pntr_app_libretro.h"
 #include "pntr_app_raylib.h"
 #include "pntr_app_rgfw.h"
@@ -1060,8 +1060,8 @@ pntr_app PNTR_APP_MAIN(int argc, char* argv[]);
 #define PNTR_IMPLEMENTATION
 #include PNTR_APP_PNTR_H
 
-// The script platform's pntr_tcl.h, now that pntr's implementation is available to it.
-#if defined(PNTR_APP_SCRIPT) && !defined(PNTR_APP_NO_SCRIPT_IMPLEMENTATION)
+// The TCL platform's pntr_tcl.h, now that pntr's implementation is available to it.
+#if defined(PNTR_APP_TCL) && !defined(PNTR_APP_NO_TCL_IMPLEMENTATION)
     #define PNTR_TCL_IMPLEMENTATION
     #include PNTR_APP_PNTR_TCL_H
 #endif
@@ -2011,9 +2011,9 @@ PNTR_APP_API size_t pntr_app_save_size(pntr_app* app) {
     return app->saveSize;
 }
 
-#ifndef PNTR_APP_SCRIPT
-PNTR_APP_API struct pntr_tcl* pntr_app_script(pntr_app* app) {
-    // Only the script platform has a script.
+#ifndef PNTR_APP_TCL
+PNTR_APP_API struct pntr_tcl* pntr_app_tcl(pntr_app* app) {
+    // Only the TCL platform has an interpreter.
     (void)app;
     return NULL;
 }

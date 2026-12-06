@@ -28,57 +28,57 @@ list(APPEND CMAKE_CTEST_ARGUMENTS "--output-on-failure")
 add_test(NAME pntr_app_test COMMAND pntr_app_test)
 
 # Script
-add_executable(pntr_app_script_test
-    pntr_app_script_test.c
+add_executable(pntr_app_tcl_test
+    pntr_app_tcl_test.c
 )
-target_link_libraries(pntr_app_script_test PUBLIC
+target_link_libraries(pntr_app_tcl_test PUBLIC
     pntr
     pntr_app
 )
-set_property(TARGET pntr_app_script_test PROPERTY C_STANDARD 11)
-set_property(TARGET pntr_app_script_test PROPERTY C_STANDARD_REQUIRED TRUE)
+set_property(TARGET pntr_app_tcl_test PROPERTY C_STANDARD 11)
+set_property(TARGET pntr_app_tcl_test PROPERTY C_STANDARD_REQUIRED TRUE)
 if(MSVC)
-    target_compile_options(pntr_app_script_test PRIVATE /W4 /WX)
+    target_compile_options(pntr_app_tcl_test PRIVATE /W4 /WX)
 else()
-    target_compile_options(pntr_app_script_test PRIVATE -Wall -Wextra -Wpedantic -Werror -Wconversion -Wsign-conversion)
+    target_compile_options(pntr_app_tcl_test PRIVATE -Wall -Wextra -Wpedantic -Werror -Wconversion -Wsign-conversion)
 endif()
 
 # The scripts are run from the source directory, and save their screenshots in the build directory.
 set(scripts ${CMAKE_CURRENT_SOURCE_DIR})
 
-add_test(NAME pntr_app_script_test
-    COMMAND pntr_app_script_test --script=${scripts}/pntr_app_script_test.tcl
+add_test(NAME pntr_app_tcl_test
+    COMMAND pntr_app_tcl_test --script=${scripts}/pntr_app_tcl_test.tcl
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
 )
 
 # The script stops at the first error, saying where it is, and the exit code is 1.
-add_test(NAME pntr_app_script_test_error
-    COMMAND pntr_app_script_test --script=${scripts}/pntr_app_script_test_error.tcl
+add_test(NAME pntr_app_tcl_test_error
+    COMMAND pntr_app_tcl_test --script=${scripts}/pntr_app_tcl_test_error.tcl
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
 )
-set_tests_properties(pntr_app_script_test_error PROPERTIES WILL_FAIL TRUE)
-add_test(NAME pntr_app_script_test_error_message
-    COMMAND pntr_app_script_test --script=${scripts}/pntr_app_script_test_error.tcl
+set_tests_properties(pntr_app_tcl_test_error PROPERTIES WILL_FAIL TRUE)
+add_test(NAME pntr_app_tcl_test_error_message
+    COMMAND pntr_app_tcl_test --script=${scripts}/pntr_app_tcl_test_error.tcl
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
 )
-set_tests_properties(pntr_app_script_test_error_message PROPERTIES PASS_REGULAR_EXPRESSION
-    "pntr_app_script_test_error.tcl:3: invalid command name \"bogus\"\n$"
+set_tests_properties(pntr_app_tcl_test_error_message PROPERTIES PASS_REGULAR_EXPRESSION
+    "pntr_app_tcl_test_error.tcl:3: invalid command name \"bogus\"\n$"
 )
 
 # What the commands say when they fail.
-add_test(NAME pntr_app_script_test_errors
-    COMMAND pntr_app_script_test --script=${scripts}/pntr_app_script_test_errors.tcl
+add_test(NAME pntr_app_tcl_test_errors
+    COMMAND pntr_app_tcl_test --script=${scripts}/pntr_app_tcl_test_errors.tcl
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
 )
-set_tests_properties(pntr_app_script_test_errors PROPERTIES PASS_REGULAR_EXPRESSION
-    "^still false after 3 frames\nstill failing after 3 frames: pixel 0 0 is #e62937ff, not white\ninvalid command name \"nothing\"\ncount can't be negative\nunknown key \"bogus\"\nunknown mouse button \"bogus\", use left, right, middle, x1 or x2\ngamepad index must be from 0 to 3\ncan't hold \"nothing\", use key, mouse or gamepad\nuse on or off, not \"maybe\"\ncouldn't open \"pntr_app_script_test_missing.sav\"\nthere's no key for \"\t\"\nwrong # args: should be \"arc x y radius start end color \\?thickness\\?\"\n[^\n]*pntr_app_script_test_recursive.tcl:2: too many nested evaluations \\(infinite loop\\?\\)\n6\n$"
+set_tests_properties(pntr_app_tcl_test_errors PROPERTIES PASS_REGULAR_EXPRESSION
+    "^still false after 3 frames\nstill failing after 3 frames: pixel 0 0 is #e62937ff, not white\ninvalid command name \"nothing\"\ncount can't be negative\nunknown key \"bogus\"\nunknown mouse button \"bogus\", use left, right, middle, x1 or x2\ngamepad index must be from 0 to 3\ncan't hold \"nothing\", use key, mouse or gamepad\nuse on or off, not \"maybe\"\ncouldn't open \"pntr_app_tcl_test_missing.sav\"\nthere's no key for \"\t\"\nwrong # args: should be \"arc x y radius start end color \\?thickness\\?\"\n[^\n]*pntr_app_tcl_test_recursive.tcl:2: too many nested evaluations \\(infinite loop\\?\\)\n6\n$"
 )
 
 # The script can come from stdin.
 if(UNIX)
-    add_test(NAME pntr_app_script_test_stdin
-        COMMAND sh -c "printf 'frame 2\\nputs [frame]\\n' | $<TARGET_FILE:pntr_app_script_test>"
+    add_test(NAME pntr_app_tcl_test_stdin
+        COMMAND sh -c "printf 'frame 2\\nputs [frame]\\n' | $<TARGET_FILE:pntr_app_tcl_test>"
         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
     )
-    set_tests_properties(pntr_app_script_test_stdin PROPERTIES PASS_REGULAR_EXPRESSION "^3\n$")
+    set_tests_properties(pntr_app_tcl_test_stdin PROPERTIES PASS_REGULAR_EXPRESSION "^3\n$")
 endif()

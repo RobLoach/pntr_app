@@ -1,2 +1,2 @@
 # Sources itself, to check that nesting stops.
-source pntr_app_script_test_recursive.tcl
+source pntr_app_tcl_test_recursive.tcl
