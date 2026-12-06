@@ -74,11 +74,12 @@ set_tests_properties(pntr_app_tcl_test_errors PROPERTIES PASS_REGULAR_EXPRESSION
     "^still false after 3 frames\nstill failing after 3 frames: pixel 0 0 is #e62937ff, not white\ninvalid command name \"nothing\"\ncount can't be negative\nunknown key \"bogus\"\nunknown mouse button \"bogus\", use left, right, middle, x1 or x2\ngamepad index must be from 0 to 3\ncan't hold \"nothing\", use key, mouse or gamepad\nuse on or off, not \"maybe\"\ncouldn't open \"pntr_app_tcl_test_missing.sav\"\nthere's no key for \"\t\"\nwrong # args: should be \"arc x y radius start end color \\?thickness\\?\"\n[^\n]*pntr_app_tcl_test_recursive.tcl:2: too many nested evaluations \\(infinite loop\\?\\)\n6\n$"
 )
 
-# The script can come from stdin.
+# Commands can come from stdin, each running once it's complete, and replying with a line: its
+# result, or the error, without stopping.
 if(UNIX)
     add_test(NAME pntr_app_tcl_test_stdin
-        COMMAND sh -c "printf 'frame 2\\nputs [frame]\\n' | $<TARGET_FILE:pntr_app_tcl_test>"
+        COMMAND sh -c "printf 'frame 2\\nproc twice {} {\\n    frame 2\\n}\\ntwice\\nbogus\\nset x [frame 0]\\n' | $<TARGET_FILE:pntr_app_tcl_test>"
         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
     )
-    set_tests_properties(pntr_app_tcl_test_stdin PROPERTIES PASS_REGULAR_EXPRESSION "^3\n$")
+    set_tests_properties(pntr_app_tcl_test_stdin PROPERTIES PASS_REGULAR_EXPRESSION "^2\n\n4\nerror: stdin:6: invalid command name \"bogus\"\n4\n$")
 endif()
