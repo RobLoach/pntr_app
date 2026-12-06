@@ -60,6 +60,7 @@
  *     cheat code ?index? ?on|off?        Enable or disable a cheat code.
  *     cheatreset                         Clear all cheats.
  *     clipboard ?text?                   Get or set the clipboard text.
+ *     title                              Get the window title.
  *     seed seed                          Set the random seed.
  *
  * Applications add their own commands to pntr_app_tcl()'s interpreter, usually in init().
@@ -882,6 +883,16 @@ static TCL_Result _pntr_app_tcl_clipboard(TCL* tcl, int argc, const char* argv[]
     return TCL_SetResult(tcl, (text != NULL) ? text : "");
 }
 
+static TCL_Result _pntr_app_tcl_title(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    (void)argv;
+    (void)userdata;
+    if (argc != 1) {
+        return TCL_WrongArgs(tcl, "title");
+    }
+    const char* title = pntr_app_title(_pntr_app_tcl_app(tcl));
+    return TCL_SetResult(tcl, (title != NULL) ? title : "");
+}
+
 static TCL_Result _pntr_app_tcl_seed(TCL* tcl, int argc, const char* argv[], void* userdata) {
     (void)userdata;
     int seed = 0;
@@ -960,6 +971,7 @@ bool pntr_app_platform_init(pntr_app* app) {
         {"cheat", _pntr_app_tcl_cheat, NULL},
         {"cheatreset", _pntr_app_tcl_event, &cheatReset},
         {"clipboard", _pntr_app_tcl_clipboard, NULL},
+        {"title", _pntr_app_tcl_title, NULL},
         {"seed", _pntr_app_tcl_seed, NULL},
     };
     bool created = true;

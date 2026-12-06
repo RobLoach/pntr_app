@@ -34,6 +34,7 @@ cheatreset
 reset
 clipboard "hello world"
 assert {[clipboard] eq "hello world"}
+assert {[title] eq "pntr_app_tcl_test"}
 save pntr_app_tcl_test.sav
 load pntr_app_tcl_test.sav
 seed 1234
