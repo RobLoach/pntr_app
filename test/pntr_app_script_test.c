@@ -150,7 +150,7 @@ static TCL_Result get_typed(TCL* tcl, int argc, const char* argv[], void* userda
 static bool Init(pntr_app* app) {
     pntr_tcl* tcl = pntr_app_script(app);
     ASSERT(tcl != NULL);
-    ASSERT(TCL_CreateCommand(tcl->tcl, "typed", get_typed, NULL, NULL));
+    ASSERT(TCL_CreateCommand(tcl->tcl, "typed", get_typed, NULL, NULL) == TCL_OK);
     return true;
 }
 

@@ -200,7 +200,7 @@ Add the application's own commands with `pntr_app_script()`, which is NULL on ot
 
 ``` c
 static TCL_Result get_score(TCL* tcl, int argc, const char* argv[], void* userdata) {
-    return TCL_SetInt(tcl, score);
+    return TCL_SetResultInt(tcl, score);
 }
 
 bool Init(pntr_app* app) {

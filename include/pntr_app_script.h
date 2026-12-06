@@ -66,7 +66,7 @@
  *
  * @code
  * static TCL_Result get_score(TCL* tcl, int argc, const char* argv[], void* userdata) {
- *     return TCL_SetInt(tcl, score);
+ *     return TCL_SetResultInt(tcl, score);
  * }
  *
  * bool Init(pntr_app* app) {
@@ -418,7 +418,7 @@ static void _pntr_app_script_push_mouse_button(pntr_app* app, pntr_app_mouse_but
  */
 static TCL_Result _pntr_app_script_args(TCL* tcl, int argc, int minimum, int maximum, const char* usage) {
     if (argc - 1 < minimum || argc - 1 > maximum) {
-        return TCL_Error(tcl, "wrong # args: should be \"%s\"", usage);
+        return TCL_WrongArgs(tcl, usage);
     }
     return TCL_OK;
 }
@@ -505,13 +505,13 @@ static TCL_Result _pntr_app_script_frame(TCL* tcl, int argc, const char* argv[],
         _pntr_app_script_frames(tcl, count) != TCL_OK) {
         return TCL_ERROR;
     }
-    return TCL_SetInt(tcl, _pntr_app_script_platform(tcl)->frame);
+    return TCL_SetResultInt(tcl, _pntr_app_script_platform(tcl)->frame);
 }
 
 static TCL_Result _pntr_app_script_seconds(TCL* tcl, int argc, const char* argv[], void* userdata) {
     (void)userdata;
     float seconds = 0.0f;
-    if (_pntr_app_script_args(tcl, argc, 1, 1, "seconds seconds") != TCL_OK || TCL_GetFloat(tcl, argv[1], &seconds) != TCL_OK) {
+    if (_pntr_app_script_args(tcl, argc, 1, 1, "seconds seconds") != TCL_OK || TCL_ParseFloat(tcl, argv[1], &seconds) != TCL_OK) {
         return TCL_ERROR;
     }
     pntr_app* app = _pntr_app_script_app(tcl);
@@ -529,7 +529,7 @@ static TCL_Result _pntr_app_script_fps(TCL* tcl, int argc, const char* argv[], v
         (argc > 1 && _pntr_app_script_count(tcl, argv[1], "fps", 1, &app->fps) != TCL_OK)) {
         return TCL_ERROR;
     }
-    return TCL_SetInt(tcl, app->fps);
+    return TCL_SetResultInt(tcl, app->fps);
 }
 
 static TCL_Result _pntr_app_script_size(TCL* tcl, int argc, const char* argv[], void* userdata) {
@@ -577,7 +577,7 @@ static TCL_Result _pntr_app_script_until(TCL* tcl, int argc, const char* argv[],
         result = TCL_Eval(tcl, argv[2]);
         snprintf(last, sizeof(last), "%s", TCL_GetResult(tcl));
         int truth = 1;
-        if (result == TCL_OK && (last[0] == '\0' || TCL_GetBoolean(tcl, last, &truth) != TCL_OK || truth)) {
+        if (result == TCL_OK && (last[0] == '\0' || TCL_ParseBoolean(tcl, last, &truth) != TCL_OK || truth)) {
             return TCL_SetResult(tcl, "");
         }
 
@@ -658,7 +658,7 @@ static TCL_Result _pntr_app_script_mouse(TCL* tcl, int argc, const char* argv[],
     if (argc != 1) {
         float x = 0.0f;
         float y = 0.0f;
-        if (_pntr_app_script_args(tcl, argc, 2, 2, "mouse ?x y?") != TCL_OK || TCL_GetFloat(tcl, argv[1], &x) != TCL_OK || TCL_GetFloat(tcl, argv[2], &y) != TCL_OK) {
+        if (_pntr_app_script_args(tcl, argc, 2, 2, "mouse ?x y?") != TCL_OK || TCL_ParseFloat(tcl, argv[1], &x) != TCL_OK || TCL_ParseFloat(tcl, argv[2], &y) != TCL_OK) {
             return TCL_ERROR;
         }
         _pntr_app_script_push_mouse_move(app, x, y);
@@ -677,7 +677,7 @@ static TCL_Result _pntr_app_script_click(TCL* tcl, int argc, const char* argv[],
     if (argc >= 3) {
         float x = 0.0f;
         float y = 0.0f;
-        if (TCL_GetFloat(tcl, argv[1], &x) != TCL_OK || TCL_GetFloat(tcl, argv[2], &y) != TCL_OK) {
+        if (TCL_ParseFloat(tcl, argv[1], &x) != TCL_OK || TCL_ParseFloat(tcl, argv[2], &y) != TCL_OK) {
             return TCL_ERROR;
         }
         _pntr_app_script_push_mouse_move(_pntr_app_script_app(tcl), x, y);
@@ -697,8 +697,8 @@ static TCL_Result _pntr_app_script_drag(TCL* tcl, int argc, const char* argv[], 
     float x1 = 0.0f, y1 = 0.0f, x2 = 0.0f, y2 = 0.0f;
     int frames = 10;
     if (_pntr_app_script_args(tcl, argc, 4, 6, "drag x1 y1 x2 y2 ?frames? ?button?") != TCL_OK ||
-        TCL_GetFloat(tcl, argv[1], &x1) != TCL_OK || TCL_GetFloat(tcl, argv[2], &y1) != TCL_OK ||
-        TCL_GetFloat(tcl, argv[3], &x2) != TCL_OK || TCL_GetFloat(tcl, argv[4], &y2) != TCL_OK ||
+        TCL_ParseFloat(tcl, argv[1], &x1) != TCL_OK || TCL_ParseFloat(tcl, argv[2], &y1) != TCL_OK ||
+        TCL_ParseFloat(tcl, argv[3], &x2) != TCL_OK || TCL_ParseFloat(tcl, argv[4], &y2) != TCL_OK ||
         (argc > 5 && _pntr_app_script_count(tcl, argv[5], "frames", 1, &frames) != TCL_OK)) {
         return TCL_ERROR;
     }
@@ -843,7 +843,7 @@ static TCL_Result _pntr_app_script_load(TCL* tcl, int argc, const char* argv[], 
  */
 static TCL_Result _pntr_app_script_event(TCL* tcl, int argc, const char* argv[], void* userdata) {
     if (argc != 1) {
-        return TCL_Error(tcl, "wrong # args: should be \"%s\"", argv[0]);
+        return TCL_WrongArgs(tcl, argv[0]);
     }
     pntr_app_event event = {0};
     event.app = _pntr_app_script_app(tcl);
@@ -885,7 +885,7 @@ static TCL_Result _pntr_app_script_clipboard(TCL* tcl, int argc, const char* arg
 static TCL_Result _pntr_app_script_seed(TCL* tcl, int argc, const char* argv[], void* userdata) {
     (void)userdata;
     int seed = 0;
-    if (_pntr_app_script_args(tcl, argc, 1, 1, "seed seed") != TCL_OK || TCL_GetInt(tcl, argv[1], &seed) != TCL_OK) {
+    if (_pntr_app_script_args(tcl, argc, 1, 1, "seed seed") != TCL_OK || TCL_ParseInt(tcl, argv[1], &seed) != TCL_OK) {
         return TCL_ERROR;
     }
     if (seed < 0) {
@@ -964,7 +964,7 @@ bool pntr_app_platform_init(pntr_app* app) {
     };
     bool created = true;
     for (size_t i = 0; i < sizeof(commands) / sizeof(commands[0]); i++) {
-        created &= TCL_CreateCommand(tcl->tcl, commands[i].name, commands[i].func, (void*)commands[i].userdata, NULL) != 0;
+        created &= TCL_CreateCommand(tcl->tcl, commands[i].name, commands[i].func, (void*)commands[i].userdata, NULL) == TCL_OK;
     }
 
     // record, in Tcl.
