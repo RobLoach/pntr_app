@@ -1011,139 +1011,6 @@ void pntr_app_platform_close(pntr_app* app) {
     app->platform = NULL;
 }
 
-// Whether a command is complete, from tclsh in MicroTCL, so stdin runs each command once it is.
-
-static int _pntr_app_tcl_scan_script(const char** text, int nested);
-
-static int _pntr_app_tcl_is_space(char c) {
-    return c == ' ' || c == '\t' || c == '\r' || c == '\v' || c == '\f';
-}
-
-static int _pntr_app_tcl_is_word_end(char c, int nested) {
-    return c == '\0' || _pntr_app_tcl_is_space(c) || c == '\n' || c == ';' || (nested && c == ']');
-}
-
-/**
- * Skips a word, returning 0 if the script ends before the word does.
- */
-static int _pntr_app_tcl_scan_word(const char** text, int nested) {
-    const char* p = *text;
-    if (*p == '{') {
-        int depth = 1;
-        for (p++; depth > 0; p++) {
-            if (*p == '\0') {
-                return 0;
-            }
-            if (*p == '\\') {
-                if (*++p == '\0') {
-                    return 0;
-                }
-            }
-            else if (*p == '{') {
-                depth++;
-            }
-            else if (*p == '}') {
-                depth--;
-            }
-        }
-        *text = p;
-        return 1;
-    }
-
-    int quoted = *p == '"';
-    if (quoted) {
-        p++;
-    }
-    for (;;) {
-        if (quoted ? *p == '"' : _pntr_app_tcl_is_word_end(*p, nested)) {
-            break;
-        }
-        if (*p == '\0') {
-            return 0;
-        }
-        if (*p == '\\') {
-            if (*++p == '\0') {
-                return 0;
-            }
-            p++;
-        }
-        else if (*p == '[') {
-            p++;
-            if (!_pntr_app_tcl_scan_script(&p, 1)) {
-                return 0;
-            }
-        }
-        else {
-            p++;
-        }
-    }
-    *text = quoted ? p + 1 : p;
-    return 1;
-}
-
-/**
- * Skips the commands of a script, or of a [command substitution] up to its ].
- */
-static int _pntr_app_tcl_scan_script(const char** text, int nested) {
-    const char* p = *text;
-    for (;;) {
-        while (_pntr_app_tcl_is_space(*p) || *p == '\n' || *p == ';') {
-            p++;
-        }
-        if (*p == '\\') {
-            if (p[1] == '\0') {
-                return 0;
-            }
-            if (p[1] == '\n') {
-                p += 2;
-                continue;
-            }
-        }
-        if (*p == '\0') {
-            return !nested;
-        }
-        if (nested && *p == ']') {
-            *text = p + 1;
-            return 1;
-        }
-        if (*p == '#') {
-            while (*p != '\0' && *p != '\n') {
-                if (*p == '\\' && *++p == '\0') {
-                    return 0;
-                }
-                p++;
-            }
-            continue;
-        }
-        for (;;) {
-            while (_pntr_app_tcl_is_space(*p)) {
-                p++;
-            }
-            if (*p == '\\' && p[1] == '\n') {
-                p += 2;
-                continue;
-            }
-            if (*p == '\\' && p[1] == '\0') {
-                return 0;
-            }
-            if (*p == '\0' || *p == '\n' || *p == ';' || (nested && *p == ']')) {
-                break;
-            }
-            if (!_pntr_app_tcl_scan_word(&p, nested)) {
-                return 0;
-            }
-        }
-    }
-}
-
-/*
- * Whether a script is complete, with its braces, brackets and quotes closed, and not ending with a
- * backslash, so the shell knows when to stop reading lines.
- */
-static int _pntr_app_tcl_is_complete(const char* script) {
-    return _pntr_app_tcl_scan_script(&script, 0);
-}
-
 /**
  * Runs the commands from stdin, each once it's complete, so that another program can drive the
  * application. Each command replies with a line on stdout: its result, which can be empty, or
@@ -1177,7 +1044,7 @@ static bool _pntr_app_tcl_run_stdin(TCL* tcl, pntr_app_tcl_platform* platform) {
         }
         memcpy(command + length, line, lineLength + 1);
         length += lineLength;
-        if (!_pntr_app_tcl_is_complete(command)) {
+        if (!pntr_tcl_is_complete(command)) {
             continue;
         }
 
