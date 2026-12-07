@@ -13,6 +13,9 @@
  *     --script=FILE                      Run the script in a file, rather than stdin. Errors
  *                                        say where they are, like "steps.tcl:12: ...".
  *     --update                           Have assert image save the screen as the image instead.
+ *     --limit=COMMANDS                   The most commands the script, or each command from stdin,
+ *                                        can run, 1000000 unless it says otherwise, or 0 for no
+ *                                        limit, so one that never ends, like while 1 {}, fails.
  *
  * A script file stops at the first error, unless it's caught with catch. From stdin, each command
  * runs as soon as it's complete, so another program can drive the application: each replies with
@@ -34,7 +37,9 @@
  *     key key                            Tap a key, like enter, a, or shift+down. Takes two frames.
  *     keydown key                        Press a key, without running a frame.
  *     keyup key                          Release a key, without running a frame.
- *     type text                          Tap a key for each character. Takes two frames per character.
+ *     type text                          Tap a key for each character, holding shift for capitals and
+ *                                        symbols like ! and :, like on a US keyboard. Takes two
+ *                                        frames per character.
  *
  * Mouse
  *     mouse ?x y?                        Get the mouse position, or move it.
@@ -135,9 +140,9 @@ typedef struct pntr_app_tcl_platform {
 #ifndef PNTR_APP_TCL_IMPLEMENTATION_ONCE
 #define PNTR_APP_TCL_IMPLEMENTATION_ONCE
 
-#include <stdio.h> // fread(), fprintf()
-#include <stdlib.h> // atoi(), malloc()
-#include <string.h> // strcmp(), strncmp()
+#include <stdio.h> // fgets(), fopen(), printf()
+#include <stdlib.h> // atoi(), strtol(), malloc()
+#include <string.h> // strcmp(), strncmp(), memcpy()
 
 bool pntr_app_platform_events(pntr_app* app) {
     // Input is pushed by the commands, between frames.
@@ -196,10 +201,13 @@ static pntr_app_tcl_platform* _pntr_app_tcl_platform(TCL* tcl) {
 }
 
 /**
- * Stops the script, with an error that main() knows isn't a failure.
+ * Stops the script, with an error that main() knows isn't a failure. The command limit goes down
+ * to one, so that the script can't catch being stopped and carry on: MicroTCL's command limit
+ * stops it at the next command, which catch can't catch.
  */
 static TCL_Result _pntr_app_tcl_stop(TCL* tcl) {
     _pntr_app_tcl_platform(tcl)->stopped = true;
+    TCL_SetCommandLimit(tcl, 1);
     return TCL_Error(tcl, "the application stopped");
 }
 
@@ -520,8 +528,12 @@ static TCL_Result _pntr_app_tcl_seconds(TCL* tcl, int argc, const char* argv[], 
     }
     pntr_app* app = _pntr_app_tcl_app(tcl);
     float frames = seconds * (float)(app->fps > 0 ? app->fps : 60) + 0.5f;
-    if (!(frames >= 1.0f && frames < 1000000000.0f)) {
+    if (!(frames >= 1.0f)) {
         return TCL_Error(tcl, "seconds must be positive");
+    }
+    // As many frames as the frame command can run.
+    if (frames > (float)PNTR_TCL_MAX_INT) {
+        return TCL_Error(tcl, "seconds can be at most %d frames", PNTR_TCL_MAX_INT);
     }
     return _pntr_app_tcl_frames(tcl, (int)frames);
 }
@@ -529,10 +541,12 @@ static TCL_Result _pntr_app_tcl_seconds(TCL* tcl, int argc, const char* argv[], 
 static TCL_Result _pntr_app_tcl_fps(TCL* tcl, int argc, const char* argv[], void* userdata) {
     (void)userdata;
     pntr_app* app = _pntr_app_tcl_app(tcl);
+    int fps = app->fps;
     if (_pntr_app_tcl_args(tcl, argc, 0, 1, "fps ?fps?") != TCL_OK ||
-        (argc > 1 && _pntr_app_tcl_count(tcl, argv[1], "fps", 1, &app->fps) != TCL_OK)) {
+        (argc > 1 && _pntr_app_tcl_count(tcl, argv[1], "fps", 1, &fps) != TCL_OK)) {
         return TCL_ERROR;
     }
+    app->fps = fps;
     return TCL_SetResultInt(tcl, app->fps);
 }
 
@@ -629,6 +643,20 @@ static TCL_Result _pntr_app_tcl_keydown(TCL* tcl, int argc, const char* argv[], 
     return _pntr_app_tcl_push_input(tcl, "key", argv[1], 0, userdata != NULL);
 }
 
+/**
+ * The key that types a character with shift held on a US keyboard, like 1 for !, or 0 for none.
+ */
+static char _pntr_app_tcl_shifted(char c) {
+    static const char shifted[] = "!@#$%^&*()_+{}|:\"<>?~";
+    static const char keys[] = "1234567890-=[]\\;',./`";
+    for (int i = 0; shifted[i] != '\0'; i++) {
+        if (shifted[i] == c) {
+            return keys[i];
+        }
+    }
+    return 0;
+}
+
 static TCL_Result _pntr_app_tcl_type(TCL* tcl, int argc, const char* argv[], void* userdata) {
     (void)userdata;
     if (_pntr_app_tcl_args(tcl, argc, 1, 1, "type text") != TCL_OK) {
@@ -637,15 +665,18 @@ static TCL_Result _pntr_app_tcl_type(TCL* tcl, int argc, const char* argv[], voi
     const char* text = argv[1];
     for (const char* c = text; *c != '\0'; c++) {
         char name[2] = {*c, '\0'};
-        if (_pntr_app_tcl_key(name) == PNTR_APP_KEY_INVALID) {
+        if (_pntr_app_tcl_key(name) == PNTR_APP_KEY_INVALID && _pntr_app_tcl_shifted(*c) == 0) {
             return TCL_Error(tcl, "there's no key for \"%c\"", *c);
         }
     }
     for (const char* c = text; *c != '\0'; c++) {
-        // Uppercase letters are typed with shift held.
+        // Uppercase letters, and symbols like ! and :, are typed with shift held, like on a US keyboard.
         char name[8] = {*c, '\0'};
         if (*c >= 'A' && *c <= 'Z') {
             snprintf(name, sizeof(name), "shift+%c", *c);
+        }
+        else if (_pntr_app_tcl_shifted(*c) != 0) {
+            snprintf(name, sizeof(name), "shift+%c", _pntr_app_tcl_shifted(*c));
         }
         if (_pntr_app_tcl_tap(tcl, "key", name, 0) != TCL_OK) {
             return TCL_ERROR;
@@ -1073,12 +1104,21 @@ static bool _pntr_app_tcl_run_stdin(TCL* tcl, pntr_app_tcl_platform* platform) {
 int main(int argc, char* argv[]) {
     const char* fileName = NULL;
     bool update = false;
+    long limit = 1000000;
     for (int i = 1; i < argc; i++) {
         if (strncmp(argv[i], "--script=", 9) == 0) {
             fileName = argv[i] + 9;
         }
         else if (strcmp(argv[i], "--update") == 0) {
             update = true;
+        }
+        else if (strncmp(argv[i], "--limit=", 8) == 0) {
+            char* end = NULL;
+            limit = strtol(argv[i] + 8, &end, 10);
+            if (limit < 0 || limit > 2147483647L || end == argv[i] + 8 || *end != '\0') {
+                fprintf(stderr, "--limit must be a number of commands, or 0 for no limit\n");
+                return 1;
+            }
         }
     }
 
@@ -1089,6 +1129,7 @@ int main(int argc, char* argv[]) {
 
     pntr_tcl* tcl = pntr_app_tcl(&app);
     tcl->update = update;
+    TCL_SetCommandLimit(tcl->tcl, (int)limit);
 
     // The script is in a file, or comes from stdin, where each command runs once it's complete.
     pntr_app_tcl_platform* platform = (pntr_app_tcl_platform*)app.platform;

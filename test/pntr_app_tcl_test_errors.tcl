@@ -16,4 +16,12 @@ check {load pntr_app_tcl_test_missing.sav}
 check {type "\t"}
 check {arc 1 2}
 check {source pntr_app_tcl_test_recursive.tcl}
+
+# A bad fps is refused without changing it, seconds stops at the frame limit, and type holds
+# shift for symbols, which the test application records as the key, like 1 for !.
+check {fps 0}
+puts [fps]
+check {seconds 1000000}
+check {type "a!:"}
+puts [typed]
 puts [frame 0]
