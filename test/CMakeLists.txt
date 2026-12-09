@@ -27,7 +27,11 @@ endif()
 list(APPEND CMAKE_CTEST_ARGUMENTS "--output-on-failure")
 add_test(NAME pntr_app_test COMMAND pntr_app_test)
 
-# TCL
+# TCL, last, as it's skipped without PNTR_APP_BUILD_TEST_TCL to save downloading pntr_tcl.
+if (NOT PNTR_APP_BUILD_TEST_TCL)
+    return()
+endif()
+
 find_package(pntr_tcl)
 add_executable(pntr_app_tcl_test
     pntr_app_tcl_test.c

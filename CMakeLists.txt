@@ -37,6 +37,7 @@ option(PNTR_APP_BUILD_EXAMPLE_TCL "Example: TCL" ${PNTR_APP_IS_MAIN})
 option(PNTR_APP_BUILD_EXAMPLE_RETRO "Example: Libretro" ${PNTR_APP_IS_MAIN})
 option(PNTR_APP_BUILD_EXAMPLE_WEB "Example: Emscripten" ${PNTR_APP_BUILD_EXAMPLE_WEB_DEFAULT})
 option(PNTR_APP_BUILD_TEST "Example: Test" ${PNTR_APP_IS_MAIN})
+option(PNTR_APP_BUILD_TEST_TCL "Test: TCL, which downloads pntr_tcl" ${PNTR_APP_BUILD_TEST})
 option(PNTR_APP_INSTALL "Install" ${PNTR_APP_IS_MAIN})
 
 if (PNTR_APP_BUILD_EXAMPLE)
