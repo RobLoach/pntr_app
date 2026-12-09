@@ -570,9 +570,11 @@ static TCL_Result _pntr_app_tcl_size(TCL* tcl, int argc, const char* argv[], voi
         return TCL_ERROR;
     }
 
-    // Like pntr_tcl's size, the canvas is resized in place, then the application is told.
+    // Not pntr_app_set_size(), which scales the screen's pixels. Like pntr_tcl's size, this keeps
+    // them at the top left, resizing the canvas in place, so the image the script draws on stays
+    // valid. The platform is still asked first, as pntr_app_set_size() does.
     if (argc > 1) {
-        if (!pntr_image_resize_canvas(app->screen, width, height, 0, 0, fill)) {
+        if (!pntr_app_platform_set_size(app, width, height) || !pntr_image_resize_canvas(app->screen, width, height, 0, 0, fill)) {
             return TCL_Error(tcl, "couldn't resize to %dx%d", width, height);
         }
         app->width = app->screen->width;
