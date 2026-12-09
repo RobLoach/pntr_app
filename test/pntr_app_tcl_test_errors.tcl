@@ -8,6 +8,7 @@ check {until 3 {assert pixel 0 0 white}}
 check {until 3 nothing}
 check {frame -1}
 check {key bogus}
+check {key a+b+c+d+e+f+g+h+i}
 check {click 1 2 bogus}
 check {gamepad a 9}
 check {hold nothing a 2}
