@@ -14,8 +14,8 @@ pntr_app is header-only, so everything that ships lives in `include/`:
 
 ## Build
 
-Desktop builds use [CMake](https://cmake.org/). This builds the SDL, raylib, libretro and CLI
-examples plus the test:
+Desktop builds use [CMake](https://cmake.org/). This builds the SDL, raylib, RGFW, libretro and
+CLI examples plus the test:
 
 ``` bash
 cmake -B build
@@ -23,7 +23,8 @@ cmake --build build
 ```
 
 Turn off anything you do not have the dependencies for, for example
-`-DPNTR_APP_BUILD_EXAMPLE_SDL=false`. The options are listed in `CMakeLists.txt`.
+`-DPNTR_APP_BUILD_EXAMPLE_SDL=false`. The RGFW example, `PNTR_APP_BUILD_EXAMPLE_RGFW`, needs the X11
+and Xrandr development packages on Linux. The options are listed in `CMakeLists.txt`.
 
 Web, with [Emscripten](https://emscripten.org/):
 
@@ -80,4 +81,6 @@ and `example/CMakeLists.txt`.
 ## Pull requests
 
 Keep the change focused and say what platforms you built and tested it on. Changes to the core
-need a sanity check on more than one backend, since the CLI build is the only one CI covers.
+need a sanity check on more than one backend, since CI only builds and runs the test suite
+(`.github/workflows/pntr_app.yml`) and builds the web example with Emscripten
+(`.github/workflows/web.yml`). None of the desktop, libretro or ESP32 backends are built there.

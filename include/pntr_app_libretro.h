@@ -39,6 +39,9 @@ typedef struct pntr_app_libretro_platform {
     int16_t* audioSamples2;
     int audioBufferSize;
     bool audioEnabled;
+
+    // The loaded sounds, so the mixer's stop callback can find the sound it stopped.
+    struct pntr_sound_libretro* sounds;
 } pntr_app_libretro_platform;
 
 /**
@@ -90,18 +93,22 @@ typedef struct pntr_sound_libretro {
     audio_mixer_voice_t* voice;
     float volume;
     bool playing;
+    struct pntr_sound_libretro* next;
 } pntr_sound_libretro;
 
 /**
- * From audio_mixer.c. We include this here because the definition isn't in the .h file.
+ * Retrieves the running app's list of loaded sounds.
  *
- * @see https://github.com/libretro/libretro-common/blob/master/audio/audio_mixer.c#L76
+ * audio_mixer_sound_t is private to libretro-common, so sounds are found through this list instead.
+ *
+ * @internal
  */
-struct audio_mixer_sound
-{
-   enum audio_mixer_type type;
-   void* user_data;
-};
+static pntr_sound_libretro** pntr_app_libretro_sounds(void) {
+    if (pntr_app_libretro == NULL || pntr_app_libretro->platform == NULL) {
+        return NULL;
+    }
+    return &((pntr_app_libretro_platform*)pntr_app_libretro->platform)->sounds;
+}
 
 static struct retro_log_callback logging;
 static retro_log_printf_t log_cb;
@@ -599,7 +606,13 @@ void retro_set_video_refresh(retro_video_refresh_t cb) {
 }
 
 void retro_reset(void) {
-    // Nothing
+    if (pntr_app_libretro == NULL) {
+        return;
+    }
+
+    pntr_app_event event = {0};
+    event.type = PNTR_APP_EVENTTYPE_RESET;
+    pntr_app_process_event(pntr_app_libretro, &event);
 }
 
 /**
@@ -710,20 +723,26 @@ bool pntr_app_platform_events(pntr_app* app) {
         }
     }
 
-    // Mouse Wheel
-    int16_t mouseWheelUp = input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_WHEELUP);
-    if (mouseWheelUp > 0) {
-        event.type = PNTR_APP_EVENTTYPE_MOUSE_WHEEL;
-        event.mouseWheel = 1;
-        pntr_app_process_event(app, &event);
+    // Mouse Wheel. RetroArch's HORIZ_WHEELUP is scrolling right.
+    int wheelY = 0;
+    if (input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_WHEELUP) > 0) {
+        wheelY = 1;
     }
-    else {
-        int16_t mouseWheelDown = input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_WHEELDOWN);
-        if (mouseWheelDown > 0) {
-            event.type = PNTR_APP_EVENTTYPE_MOUSE_WHEEL;
-            event.mouseWheel = -1;
-            pntr_app_process_event(app, &event);
-        }
+    else if (input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_WHEELDOWN) > 0) {
+        wheelY = -1;
+    }
+    int wheelX = 0;
+    if (input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_HORIZ_WHEELUP) > 0) {
+        wheelX = 1;
+    }
+    else if (input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_HORIZ_WHEELDOWN) > 0) {
+        wheelX = -1;
+    }
+    if (wheelY != 0 || wheelX != 0) {
+        event.type = PNTR_APP_EVENTTYPE_MOUSE_WHEEL;
+        event.mouseWheel = wheelY;
+        event.mouseWheelX = wheelX;
+        pntr_app_process_event(app, &event);
     }
 
     // Mouse Buttons
@@ -1083,7 +1102,10 @@ bool retro_load_game(const struct retro_game_info *info) {
 
     // Initialize the libretro platform.
     if (!pntr_app_init(app, argc, argv)) {
-        pntr_app_platform_close(app);
+        // pntr_app_init() closes the platform, and frees the app, when the init callback fails.
+        if (pntr_app_libretro != NULL) {
+            pntr_app_platform_close(app);
+        }
         return false;
     }
 
@@ -1113,33 +1135,63 @@ bool retro_load_game_special(unsigned type, const struct retro_game_info *info, 
     return retro_load_game(info);
 }
 
+/**
+ * The state is a pntr_app_save_header_write() header followed by up to pntr_app_save_size()
+ * bytes of application data.
+ */
 size_t retro_serialize_size(void) {
-    return PNTR_APP_SAVE_SIZE;
+    return PNTR_APP_SAVE_HEADER_SIZE + pntr_app_save_size(pntr_app_libretro);
 }
 
 bool retro_serialize(void *data, size_t size) {
-    if (pntr_app_libretro == NULL || size < retro_serialize_size()) {
+    if (pntr_app_libretro == NULL || data == NULL || size < retro_serialize_size()) {
         return false;
     }
 
+    // The header records the length as a uint32.
+    size_t capacity = pntr_app_save_size(pntr_app_libretro);
+    if (capacity > (size_t)UINT32_MAX) {
+        return false;
+    }
+
+    // Zero the state so that bytes the application doesn't write stay deterministic.
+    memset(data, 0, size);
+
     pntr_app_event event = {0};
     event.type = PNTR_APP_EVENTTYPE_SAVE;
-    event.save = data;
-    event.save_size = size;
+    event.save = (unsigned char*)data + PNTR_APP_SAVE_HEADER_SIZE;
+    event.save_size = capacity;
     pntr_app_process_event(pntr_app_libretro, &event);
+
+    // The application may report fewer bytes than it was given, but never more.
+    if (event.save_size > capacity) {
+        event.save_size = capacity;
+    }
+
+    pntr_app_save_header_write(data, (uint32_t)event.save_size);
 
     return true;
 }
 
 bool retro_unserialize(const void *data, size_t size) {
-    if (pntr_app_libretro == NULL || size < retro_serialize_size()) {
+    if (pntr_app_libretro == NULL || data == NULL || size == 0) {
         return false;
     }
 
     pntr_app_event event = {0};
     event.type = PNTR_APP_EVENTTYPE_LOAD;
-    event.save = (void*)data;
-    event.save_size = size;
+
+    size_t length;
+    if (pntr_app_save_header_read(data, size, &length)) {
+        event.save = (void*)((const unsigned char*)data + PNTR_APP_SAVE_HEADER_SIZE);
+        event.save_size = length;
+    }
+    else {
+        // A state from before the header was added: hand over the whole buffer.
+        event.save = (void*)data;
+        event.save_size = size;
+    }
+
     pntr_app_process_event(pntr_app_libretro, &event);
 
     return true;
@@ -1156,19 +1208,25 @@ size_t retro_get_memory_size(unsigned id) {
 }
 
 void retro_cheat_reset(void) {
-    // Nothing.
+    if (pntr_app_libretro == NULL) {
+        return;
+    }
+
+    pntr_app_event event = {0};
+    event.type = PNTR_APP_EVENTTYPE_CHEAT_RESET;
+    pntr_app_process_event(pntr_app_libretro, &event);
 }
 
 void retro_cheat_set(unsigned index, bool enabled, const char *code) {
-    (void)index;
-
-    if (!enabled || pntr_app_libretro == NULL) {
+    if (pntr_app_libretro == NULL || code == NULL) {
         return;
     }
 
     pntr_app_event event = {0};
     event.type = PNTR_APP_EVENTTYPE_CHEAT;
     event.cheat = code;
+    event.cheatIndex = (int)index;
+    event.cheatEnabled = enabled;
     pntr_app_process_event(pntr_app_libretro, &event);
 }
 
@@ -1271,10 +1329,15 @@ pntr_sound* pntr_app_platform_load_sound_from_memory(pntr_app_sound_type type, u
     }
 
     output->sound = sound;
-    sound->user_data = (void*)output;
     output->voice = NULL;
     output->volume = 1.0f;
     output->playing = false;
+    output->next = NULL;
+    pntr_sound_libretro** sounds = pntr_app_libretro_sounds();
+    if (sounds != NULL) {
+        output->next = *sounds;
+        *sounds = output;
+    }
 
     return (pntr_sound*)output;
 }
@@ -1285,6 +1348,16 @@ pntr_sound* pntr_app_platform_load_sound_from_memory(pntr_app_sound_type type, u
 void pntr_app_libretro_unload_sound(pntr_sound* sound) {
     pntr_sound_libretro* audio = (pntr_sound_libretro*)sound;
     pntr_stop_sound(sound);
+
+    // Remove it from the loaded sounds.
+    pntr_sound_libretro** link = pntr_app_libretro_sounds();
+    while (link != NULL && *link != NULL && *link != audio) {
+        link = &(*link)->next;
+    }
+    if (link != NULL && *link != NULL) {
+        *link = audio->next;
+    }
+
     audio_mixer_destroy(audio->sound);
     audio->sound = NULL;
     audio->voice = NULL;
@@ -1295,10 +1368,14 @@ void pntr_app_libretro_unload_sound(pntr_sound* sound) {
 #ifndef PNTR_APP_PLAY_SOUND
 
 void pntr_app_libretro_sound_stop_cb(audio_mixer_sound_t* sound, unsigned reason) {
-    if (sound == NULL || sound->user_data == NULL) {
+    pntr_sound_libretro** sounds = pntr_app_libretro_sounds();
+    pntr_sound_libretro* currentsound = sounds != NULL ? *sounds : NULL;
+    while (currentsound != NULL && currentsound->sound != sound) {
+        currentsound = currentsound->next;
+    }
+    if (currentsound == NULL) {
         return;
     }
-    pntr_sound_libretro* currentsound = (pntr_sound_libretro*)sound->user_data;
     switch (reason) {
         case AUDIO_MIXER_SOUND_FINISHED:
         case AUDIO_MIXER_SOUND_STOPPED:

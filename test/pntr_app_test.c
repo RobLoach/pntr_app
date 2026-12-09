@@ -34,6 +34,15 @@ static size_t saveSize = 0;
 static int loadCount = 0;
 static size_t loadSize = 0;
 static int loadMismatches = 0;
+static size_t saveWritten = 0; // When non-zero, Event() reports writing only this many bytes.
+
+// State recorded by Event() for the reset and cheat events.
+static int resetCount = 0;
+static int cheatResetCount = 0;
+static int cheatCount = 0;
+static int cheatIndex = -1;
+static bool cheatEnabled = false;
+static const char* cheatCode = NULL;
 
 // The byte that the save round trip expects to find at the given offset.
 static unsigned char SaveByte(size_t i) {
@@ -51,6 +60,9 @@ void Event(pntr_app* app, pntr_app_event* event) {
                 save[i] = SaveByte(i);
             }
             saveSize = event->save_size;
+            if (saveWritten != 0) {
+                event->save_size = saveWritten;
+            }
             saveCount++;
         }
         break;
@@ -66,6 +78,18 @@ void Event(pntr_app* app, pntr_app_event* event) {
             }
             loadCount++;
         }
+        break;
+        case PNTR_APP_EVENTTYPE_RESET:
+            resetCount++;
+        break;
+        case PNTR_APP_EVENTTYPE_CHEAT_RESET:
+            cheatResetCount++;
+        break;
+        case PNTR_APP_EVENTTYPE_CHEAT:
+            cheatIndex = event->cheatIndex;
+            cheatEnabled = event->cheatEnabled;
+            cheatCode = event->cheat;
+            cheatCount++;
         break;
         default:
             // The input events are asserted on through the state functions instead.
@@ -100,9 +124,15 @@ bool Init(pntr_app* app) {
 
     // pntr_app_set_size
     {
+        // The screen given to update() must stay valid after resizing.
+        pntr_image* screen = app->screen;
         ASSERT(pntr_app_set_size(app, 50, 10));
         ASSERT(pntr_app_width(app) == 50);
         ASSERT(pntr_app_height(app) == 10);
+        ASSERT(app->screen == screen);
+        ASSERT(screen->width == 50);
+        ASSERT(screen->height == 10);
+        pntr_draw_point(screen, 49, 9, PNTR_RED);
 
         ASSERT(pntr_app_set_size(app, 80, 24));
         ASSERT(pntr_app_width(app) == 80);
@@ -371,6 +401,41 @@ bool Init(pntr_app* app) {
 
         pntr_app_pre_events(app);
         ASSERT(pntr_app_mouse_wheel(app) == 0);
+        // Scrolling only horizontally isn't a vertical scroll.
+        e.mouseWheel = 0;
+        e.mouseWheelX = 1;
+        pntr_app_process_event(app, &e);
+        ASSERT(pntr_app_mouse_wheel(app) == 0);
+        ASSERT(pntr_app_mouse_wheel_x(app) == 1);
+
+        pntr_app_pre_events(app);
+        ASSERT(pntr_app_mouse_wheel_x(app) == 0);
+
+        // A horizontal scroll doesn't wipe a vertical scroll in the same frame.
+        e.mouseWheel = 1;
+        e.mouseWheelX = 0;
+        pntr_app_process_event(app, &e);
+        e.mouseWheel = 0;
+        e.mouseWheelX = -1;
+        pntr_app_process_event(app, &e);
+        ASSERT(pntr_app_mouse_wheel(app) == 1);
+        ASSERT(pntr_app_mouse_wheel_x(app) == -1);
+
+        // Both reset after the frame.
+        pntr_app_pre_events(app);
+        ASSERT(pntr_app_mouse_wheel(app) == 0);
+        ASSERT(pntr_app_mouse_wheel_x(app) == 0);
+
+        // Multiple scrolls in the same frame accumulate.
+        e.mouseWheel = 1;
+        e.mouseWheelX = 0;
+        pntr_app_process_event(app, &e);
+        pntr_app_process_event(app, &e);
+        ASSERT(pntr_app_mouse_wheel(app) == 2);
+        ASSERT(pntr_app_mouse_wheel_x(app) == 0);
+
+        pntr_app_pre_events(app);
+        ASSERT(pntr_app_mouse_wheel(app) == 0);
     }
 
     // pntr_app_mouse_button_pressed(), pntr_app_mouse_button_down(), pntr_app_mouse_button_released(), pntr_app_mouse_button_up()
@@ -473,6 +538,101 @@ bool Init(pntr_app* app) {
         ASSERT(!pntr_app_gamepad_button_released(app, -1, PNTR_APP_GAMEPAD_BUTTON_A));
     }
 
+    // Quick taps: a press and release between two updates are both reported.
+    {
+        pntr_app_event e = {0};
+        e.app = app;
+        pntr_app_pre_events(app);
+
+        // Key down and back up within one frame.
+        e.key = PNTR_APP_KEY_C;
+        e.type = PNTR_APP_EVENTTYPE_KEY_DOWN;
+        pntr_app_process_event(app, &e);
+        e.type = PNTR_APP_EVENTTYPE_KEY_UP;
+        pntr_app_process_event(app, &e);
+        ASSERT(pntr_app_key_pressed(app, PNTR_APP_KEY_C));
+        ASSERT(pntr_app_key_released(app, PNTR_APP_KEY_C));
+        ASSERT(!pntr_app_key_down(app, PNTR_APP_KEY_C));
+        ASSERT(pntr_app_key_up(app, PNTR_APP_KEY_C));
+
+        // The next frame clears both.
+        pntr_app_pre_events(app);
+        ASSERT(!pntr_app_key_pressed(app, PNTR_APP_KEY_C));
+        ASSERT(!pntr_app_key_released(app, PNTR_APP_KEY_C));
+        ASSERT(!pntr_app_key_down(app, PNTR_APP_KEY_C));
+
+        // A normal press across frames still works, and a key repeat doesn't press it again.
+        e.type = PNTR_APP_EVENTTYPE_KEY_DOWN;
+        pntr_app_process_event(app, &e);
+        ASSERT(pntr_app_key_pressed(app, PNTR_APP_KEY_C));
+        ASSERT(!pntr_app_key_released(app, PNTR_APP_KEY_C));
+        pntr_app_pre_events(app);
+        pntr_app_process_event(app, &e);
+        ASSERT(pntr_app_key_down(app, PNTR_APP_KEY_C));
+        ASSERT(!pntr_app_key_pressed(app, PNTR_APP_KEY_C));
+        pntr_app_pre_events(app);
+        e.type = PNTR_APP_EVENTTYPE_KEY_UP;
+        pntr_app_process_event(app, &e);
+        ASSERT(pntr_app_key_released(app, PNTR_APP_KEY_C));
+        ASSERT(!pntr_app_key_pressed(app, PNTR_APP_KEY_C));
+
+        // An up for a key that isn't down isn't a release.
+        pntr_app_pre_events(app);
+        pntr_app_process_event(app, &e);
+        ASSERT(!pntr_app_key_released(app, PNTR_APP_KEY_C));
+
+        // Mouse button down and back up within one frame.
+        e.mouseButton = PNTR_APP_MOUSE_BUTTON_RIGHT;
+        e.type = PNTR_APP_EVENTTYPE_MOUSE_BUTTON_DOWN;
+        pntr_app_process_event(app, &e);
+        e.type = PNTR_APP_EVENTTYPE_MOUSE_BUTTON_UP;
+        pntr_app_process_event(app, &e);
+        ASSERT(pntr_app_mouse_button_pressed(app, PNTR_APP_MOUSE_BUTTON_RIGHT));
+        ASSERT(pntr_app_mouse_button_released(app, PNTR_APP_MOUSE_BUTTON_RIGHT));
+        ASSERT(!pntr_app_mouse_button_down(app, PNTR_APP_MOUSE_BUTTON_RIGHT));
+        pntr_app_pre_events(app);
+        ASSERT(!pntr_app_mouse_button_pressed(app, PNTR_APP_MOUSE_BUTTON_RIGHT));
+        ASSERT(!pntr_app_mouse_button_released(app, PNTR_APP_MOUSE_BUTTON_RIGHT));
+
+        // A repeated mouse button down doesn't press it again.
+        e.type = PNTR_APP_EVENTTYPE_MOUSE_BUTTON_DOWN;
+        pntr_app_process_event(app, &e);
+        pntr_app_pre_events(app);
+        pntr_app_process_event(app, &e);
+        ASSERT(pntr_app_mouse_button_down(app, PNTR_APP_MOUSE_BUTTON_RIGHT));
+        ASSERT(!pntr_app_mouse_button_pressed(app, PNTR_APP_MOUSE_BUTTON_RIGHT));
+        e.type = PNTR_APP_EVENTTYPE_MOUSE_BUTTON_UP;
+        pntr_app_process_event(app, &e);
+        pntr_app_pre_events(app);
+
+        // Gamepad button down and back up within one frame.
+        e.gamepad = 1;
+        e.gamepadButton = PNTR_APP_GAMEPAD_BUTTON_B;
+        e.type = PNTR_APP_EVENTTYPE_GAMEPAD_BUTTON_DOWN;
+        pntr_app_process_event(app, &e);
+        e.type = PNTR_APP_EVENTTYPE_GAMEPAD_BUTTON_UP;
+        pntr_app_process_event(app, &e);
+        ASSERT(pntr_app_gamepad_button_pressed(app, 1, PNTR_APP_GAMEPAD_BUTTON_B));
+        ASSERT(pntr_app_gamepad_button_released(app, 1, PNTR_APP_GAMEPAD_BUTTON_B));
+        ASSERT(pntr_app_gamepad_button_pressed(app, -1, PNTR_APP_GAMEPAD_BUTTON_B));
+        ASSERT(pntr_app_gamepad_button_released(app, -1, PNTR_APP_GAMEPAD_BUTTON_B));
+        ASSERT(!pntr_app_gamepad_button_down(app, 1, PNTR_APP_GAMEPAD_BUTTON_B));
+        pntr_app_pre_events(app);
+        ASSERT(!pntr_app_gamepad_button_pressed(app, 1, PNTR_APP_GAMEPAD_BUTTON_B));
+        ASSERT(!pntr_app_gamepad_button_released(app, 1, PNTR_APP_GAMEPAD_BUTTON_B));
+
+        // A repeated gamepad button down doesn't press it again.
+        e.type = PNTR_APP_EVENTTYPE_GAMEPAD_BUTTON_DOWN;
+        pntr_app_process_event(app, &e);
+        pntr_app_pre_events(app);
+        pntr_app_process_event(app, &e);
+        ASSERT(pntr_app_gamepad_button_down(app, 1, PNTR_APP_GAMEPAD_BUTTON_B));
+        ASSERT(!pntr_app_gamepad_button_pressed(app, 1, PNTR_APP_GAMEPAD_BUTTON_B));
+        e.type = PNTR_APP_EVENTTYPE_GAMEPAD_BUTTON_UP;
+        pntr_app_process_event(app, &e);
+        pntr_app_pre_events(app);
+    }
+
     // pntr_app_process_event() input bounds checking
     {
         pntr_app_event e = {0};
@@ -567,6 +727,37 @@ bool Init(pntr_app* app) {
         pntr_app_pre_events(app);
     }
 
+    // PNTR_APP_EVENTTYPE_RESET, PNTR_APP_EVENTTYPE_CHEAT_RESET and PNTR_APP_EVENTTYPE_CHEAT
+    {
+        pntr_app_event e = {0};
+
+        e.type = PNTR_APP_EVENTTYPE_RESET;
+        pntr_app_process_event(app, &e);
+        ASSERT(resetCount == 1);
+
+        e.type = PNTR_APP_EVENTTYPE_CHEAT_RESET;
+        pntr_app_process_event(app, &e);
+        ASSERT(cheatResetCount == 1);
+
+        // The cheat index and enabled state reach the application untouched.
+        e.type = PNTR_APP_EVENTTYPE_CHEAT;
+        e.cheat = "ABCD-1234";
+        e.cheatIndex = 3;
+        e.cheatEnabled = true;
+        pntr_app_process_event(app, &e);
+        ASSERT(cheatCount == 1);
+        ASSERT(cheatIndex == 3);
+        ASSERT(cheatEnabled);
+        ASSERT(cheatCode != NULL && strcmp(cheatCode, "ABCD-1234") == 0);
+
+        // Disabling a cheat is passed through too.
+        e.cheatEnabled = false;
+        pntr_app_process_event(app, &e);
+        ASSERT(cheatCount == 2);
+        ASSERT(cheatIndex == 3);
+        ASSERT(!cheatEnabled);
+    }
+
     // pntr_app_get_file_sound_type()
     {
         ASSERT(pntr_app_get_file_sound_type("sound.wav") == PNTR_APP_SOUND_TYPE_WAV);
@@ -624,6 +815,50 @@ bool Init(pntr_app* app) {
         #endif
     }
 
+    // pntr_app_key_from_name()
+    {
+        ASSERT(pntr_app_key_from_name("a") == PNTR_APP_KEY_A);
+        ASSERT(pntr_app_key_from_name("A") == PNTR_APP_KEY_A);
+        ASSERT(pntr_app_key_from_name("5") == PNTR_APP_KEY_5);
+        ASSERT(pntr_app_key_from_name("/") == PNTR_APP_KEY_SLASH);
+        ASSERT(pntr_app_key_from_name(" ") == PNTR_APP_KEY_SPACE);
+        ASSERT(pntr_app_key_from_name("space") == PNTR_APP_KEY_SPACE);
+        ASSERT(pntr_app_key_from_name("SPACE") == PNTR_APP_KEY_SPACE);
+        ASSERT(pntr_app_key_from_name("Esc") == PNTR_APP_KEY_ESCAPE);
+        ASSERT(pntr_app_key_from_name("rshift") == PNTR_APP_KEY_RIGHT_SHIFT);
+        ASSERT(pntr_app_key_from_name("f1") == PNTR_APP_KEY_F1);
+        ASSERT(pntr_app_key_from_name("F12") == PNTR_APP_KEY_F12);
+        ASSERT(pntr_app_key_from_name("f25") == PNTR_APP_KEY_F25);
+        ASSERT(pntr_app_key_from_name("f") == PNTR_APP_KEY_F);
+        ASSERT(pntr_app_key_from_name("f0") == PNTR_APP_KEY_INVALID);
+        ASSERT(pntr_app_key_from_name("f26") == PNTR_APP_KEY_INVALID);
+        ASSERT(pntr_app_key_from_name("f1x") == PNTR_APP_KEY_INVALID);
+        ASSERT(pntr_app_key_from_name("f123") == PNTR_APP_KEY_INVALID);
+        ASSERT(pntr_app_key_from_name("!") == PNTR_APP_KEY_INVALID);
+        ASSERT(pntr_app_key_from_name("bogus") == PNTR_APP_KEY_INVALID);
+        ASSERT(pntr_app_key_from_name("") == PNTR_APP_KEY_INVALID);
+        ASSERT(pntr_app_key_from_name(NULL) == PNTR_APP_KEY_INVALID);
+    }
+
+    // pntr_app_gamepad_button_from_name()
+    {
+        ASSERT(pntr_app_gamepad_button_from_name("a") == PNTR_APP_GAMEPAD_BUTTON_A);
+        ASSERT(pntr_app_gamepad_button_from_name("Start") == PNTR_APP_GAMEPAD_BUTTON_START);
+        ASSERT(pntr_app_gamepad_button_from_name("LB") == PNTR_APP_GAMEPAD_BUTTON_LEFT_SHOULDER);
+        ASSERT(pntr_app_gamepad_button_from_name("r3") == PNTR_APP_GAMEPAD_BUTTON_RIGHT_THUMB);
+        ASSERT(pntr_app_gamepad_button_from_name("bogus") == PNTR_APP_GAMEPAD_BUTTON_UNKNOWN);
+        ASSERT(pntr_app_gamepad_button_from_name(NULL) == PNTR_APP_GAMEPAD_BUTTON_UNKNOWN);
+    }
+
+    // pntr_app_mouse_button_from_name()
+    {
+        ASSERT(pntr_app_mouse_button_from_name("left") == PNTR_APP_MOUSE_BUTTON_LEFT);
+        ASSERT(pntr_app_mouse_button_from_name("Right") == PNTR_APP_MOUSE_BUTTON_RIGHT);
+        ASSERT(pntr_app_mouse_button_from_name("x2") == PNTR_APP_MOUSE_BUTTON_X2);
+        ASSERT(pntr_app_mouse_button_from_name("bogus") == PNTR_APP_MOUSE_BUTTON_UNKNOWN);
+        ASSERT(pntr_app_mouse_button_from_name(NULL) == PNTR_APP_MOUSE_BUTTON_UNKNOWN);
+    }
+
     // pntr_app_manual_save_load_data()
     {
         const char* saveFileName = "pntr_app_test.save";
@@ -635,7 +870,7 @@ bool Init(pntr_app* app) {
         saveCount = 0;
         loadCount = 0;
         e.type = PNTR_APP_EVENTTYPE_SAVE;
-        pntr_app_manual_save_load_data(app, &e, saveFileName);
+        ASSERT(pntr_app_manual_save_load_data(app, &e, saveFileName));
         ASSERT(saveCount == 1);
         ASSERT(saveSize == (size_t)PNTR_APP_SAVE_SIZE);
 
@@ -643,7 +878,7 @@ bool Init(pntr_app* app) {
         e.type = PNTR_APP_EVENTTYPE_LOAD;
         e.save = NULL;
         e.save_size = 0;
-        pntr_app_manual_save_load_data(app, &e, saveFileName);
+        ASSERT(pntr_app_manual_save_load_data(app, &e, saveFileName));
         ASSERT(loadCount == 1);
         ASSERT(loadSize == (size_t)PNTR_APP_SAVE_SIZE);
         ASSERT(loadMismatches == 0);
@@ -654,8 +889,85 @@ bool Init(pntr_app* app) {
 
         // Loading a file that isn't there leaves the callback alone.
         ASSERT(remove(saveFileName) == 0);
-        pntr_app_manual_save_load_data(app, &e, saveFileName);
+        ASSERT(!pntr_app_manual_save_load_data(app, &e, saveFileName));
         ASSERT(loadCount == 1);
+
+        // Saving somewhere that can't be written reports the failure.
+        e.type = PNTR_APP_EVENTTYPE_SAVE;
+        ASSERT(!pntr_app_manual_save_load_data(app, &e, "pntr_app_test_missing_folder/pntr_app_test.save"));
+        ASSERT(saveCount == 2);
+        ASSERT(!pntr_app_manual_save_load_data(NULL, &e, saveFileName));
+        ASSERT(!pntr_app_manual_save_load_data(app, &e, NULL));
+
+        // pntr_app_set_save_size(): a bigger buffer, of which only part is written.
+        ASSERT(pntr_app_save_size(NULL) == (size_t)PNTR_APP_SAVE_SIZE);
+        ASSERT(pntr_app_save_size(app) == (size_t)PNTR_APP_SAVE_SIZE);
+        pntr_app_set_save_size(app, 10000);
+        ASSERT(pntr_app_save_size(app) == 10000);
+
+        saveWritten = 123;
+        e.type = PNTR_APP_EVENTTYPE_SAVE;
+        pntr_app_manual_save_load_data(app, &e, saveFileName);
+        ASSERT(saveCount == 3);
+        ASSERT(saveSize == 10000);
+
+        // Only the bytes that were written come back.
+        e.type = PNTR_APP_EVENTTYPE_LOAD;
+        pntr_app_manual_save_load_data(app, &e, saveFileName);
+        ASSERT(loadCount == 2);
+        ASSERT(loadSize == 123);
+        ASSERT(loadMismatches == 0);
+        ASSERT(remove(saveFileName) == 0);
+
+        // Reporting more than the buffer holds is clamped to the buffer.
+        saveWritten = 20000;
+        e.type = PNTR_APP_EVENTTYPE_SAVE;
+        pntr_app_manual_save_load_data(app, &e, saveFileName);
+        e.type = PNTR_APP_EVENTTYPE_LOAD;
+        pntr_app_manual_save_load_data(app, &e, saveFileName);
+        ASSERT(loadSize == 10000);
+        ASSERT(loadMismatches == 0);
+        ASSERT(remove(saveFileName) == 0);
+
+        saveWritten = 0;
+        pntr_app_set_save_size(app, 0);
+        ASSERT(pntr_app_save_size(app) == (size_t)PNTR_APP_SAVE_SIZE);
+    }
+
+    // pntr_app_save_header_write(), pntr_app_save_header_read()
+    {
+        unsigned char state[PNTR_APP_SAVE_HEADER_SIZE + 16] = {0};
+        size_t length = 0;
+
+        // The magic, then the length as little-endian, regardless of the host.
+        pntr_app_save_header_write(state, 0x01020304u);
+        ASSERT(state[0] == 'P' && state[1] == 'N' && state[2] == 'T' && state[3] == 'R');
+        ASSERT(state[4] == 0x04 && state[5] == 0x03 && state[6] == 0x02 && state[7] == 0x01);
+
+        // A length past the end of the state isn't a valid header.
+        ASSERT(!pntr_app_save_header_read(state, sizeof(state), &length));
+
+        // Round trip, including the full and empty payloads.
+        pntr_app_save_header_write(state, 5);
+        ASSERT(pntr_app_save_header_read(state, sizeof(state), &length));
+        ASSERT(length == 5);
+        pntr_app_save_header_write(state, 16);
+        ASSERT(pntr_app_save_header_read(state, sizeof(state), &length));
+        ASSERT(length == 16);
+        ASSERT(!pntr_app_save_header_read(state, sizeof(state) - 1, &length));
+        pntr_app_save_header_write(state, 0);
+        ASSERT(pntr_app_save_header_read(state, PNTR_APP_SAVE_HEADER_SIZE, &length));
+        ASSERT(length == 0);
+
+        // Legacy states without the magic, and states too short to hold a header.
+        length = 99;
+        state[0] = 'X';
+        ASSERT(!pntr_app_save_header_read(state, sizeof(state), &length));
+        ASSERT(length == 99);
+        pntr_app_save_header_write(state, 0);
+        ASSERT(!pntr_app_save_header_read(state, PNTR_APP_SAVE_HEADER_SIZE - 1, &length));
+        ASSERT(!pntr_app_save_header_read(NULL, sizeof(state), &length));
+        ASSERT(!pntr_app_save_header_read(state, sizeof(state), NULL));
     }
 
     // pntr_app_update_fps(), pntr_app_fps()

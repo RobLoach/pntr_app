@@ -37,6 +37,7 @@ typedef struct pntr_app_sdl_platform {
     SDL_Renderer* renderer;
     SDL_Texture* texture;
     uint64_t timerLastTime;
+    uint64_t timerNextTime;
 } pntr_app_sdl_platform;
 
 void pntr_app_sdl_free(void* ptr);
@@ -112,6 +113,7 @@ void pntr_app_sdl_gamepad_remove(pntr_app* app, SDL_JoystickID which) {
     pntr_app_sdl_platform* platform = (pntr_app_sdl_platform*)app->platform;
     SDL_CloseGamepad(platform->gameControllers[gamepad]);
     platform->gameControllers[gamepad] = NULL;
+    app->gamepadButtonReleased[gamepad] |= app->gamepadButtonState[gamepad];
     app->gamepadButtonState[gamepad] = 0;
 }
 
@@ -154,10 +156,10 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event* event) {
         break;
 
         case SDL_EVENT_MOUSE_WHEEL:
-            // Ignore purely horizontal scrolling rather than reporting it as a scroll down.
-            if (event->wheel.y != 0) {
+            if (event->wheel.y != 0 || event->wheel.x != 0) {
                 pntrEvent.type = PNTR_APP_EVENTTYPE_MOUSE_WHEEL;
-                pntrEvent.mouseWheel = event->wheel.y > 0 ? 1 : -1;
+                pntrEvent.mouseWheel = (event->wheel.y > 0) - (event->wheel.y < 0);
+                pntrEvent.mouseWheelX = (event->wheel.x > 0) - (event->wheel.x < 0);
                 pntr_app_process_event(app, &pntrEvent);
             }
         break;
@@ -268,22 +270,25 @@ SDL_AppResult SDL_AppIterate(void *appstate) {
     pntr_app* app = appstate;
 
     // Update callback
-    if (pntr_app_platform_update_delta_time(app) && app->update != NULL) {
-        pntr_app_update_fps(app);
-        if (!app->update(app, app->screen)) {
-            return SDL_APP_SUCCESS;
+    if (pntr_app_platform_update_delta_time(app)) {
+        if (app->update != NULL) {
+            pntr_app_update_fps(app);
+            if (!app->update(app, app->screen)) {
+                return SDL_APP_SUCCESS;
+            }
         }
+
+        // Roll the input state over for the next frame. SDL_AppEvent() delivers events before
+        // SDL_AppIterate(), so this has to happen after update() has had a chance to see them,
+        // rather than before the events like the other platforms do. It also has to stay inside
+        // the delta time check, so the iterations that skip update() don't discard an edge.
+        pntr_app_pre_events(app);
     }
 
     // Render
     if (!pntr_app_platform_render(app)) {
         return SDL_APP_SUCCESS;
     }
-
-    // Roll the input state over for the next frame. SDL_AppEvent() delivers events before
-    // SDL_AppIterate(), so this has to happen after update() has had a chance to see them,
-    // rather than before the events like the other platforms do.
-    pntr_app_pre_events(app);
 
     return SDL_APP_CONTINUE;
 }
@@ -572,13 +577,24 @@ void pntr_app_platform_fix_mouse_coordinates(pntr_app* app, pntr_app_event* even
     SDL_FRect dstRect;
     pntr_app_platform_get_destination(app->screen, app->platform, &dstRect);
 
+    // Mouse motion is in window points, while the destination is in render pixels.
+    float density = SDL_GetWindowPixelDensity(window);
+    if (density <= 0.0f) {
+        density = 1.0f;
+    }
+
     if (SDL_GetWindowRelativeMouseMode(window)) {
-        event->mouseDeltaX = (float)mouseMotion->xrel;
-        event->mouseDeltaY = (float)mouseMotion->yrel;
+        // Scale the movement from window points to screen pixels.
+        event->mouseX = app->mouseX;
+        event->mouseY = app->mouseY;
+        if (dstRect.w > 0 && dstRect.h > 0) {
+            event->mouseDeltaX = mouseMotion->xrel * density * (float)app->screen->width / dstRect.w;
+            event->mouseDeltaY = mouseMotion->yrel * density * (float)app->screen->height / dstRect.h;
+        }
     }
     else {
-        event->mouseX = mouseMotion->x;
-        event->mouseY = mouseMotion->y;
+        event->mouseX = mouseMotion->x * density;
+        event->mouseY = mouseMotion->y * density;
         pntr_app_unproject_mouse(app->screen->width, app->screen->height,
             dstRect.x, dstRect.y, dstRect.w, dstRect.h,
             &event->mouseX, &event->mouseY);
@@ -587,7 +603,13 @@ void pntr_app_platform_fix_mouse_coordinates(pntr_app* app, pntr_app_event* even
 
 #ifndef PNTR_APP_SHOW_MOUSE
     bool pntr_app_platform_show_mouse(pntr_app* app, bool show) {
-        (void)app;
+        pntr_app_sdl_platform* platform = (pntr_app_sdl_platform*)app->platform;
+
+        // Hiding the mouse locks it to the window and reports relative movement.
+        if (platform != NULL && platform->window != NULL) {
+            SDL_SetWindowRelativeMouseMode(platform->window, !show);
+        }
+
         if (show) {
             return SDL_ShowCursor();
         }
@@ -659,6 +681,8 @@ bool pntr_app_platform_init(pntr_app* app) {
         return false;
     }
 
+    SDL_SetWindowMinimumSize(platform->window, 50, 50);
+
     // Texture
     platform->texture = SDL_CreateTexture(platform->renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, app->width, app->height);
     if (platform->texture == NULL) {
@@ -681,8 +705,16 @@ bool pntr_app_platform_init(pntr_app* app) {
         SDL_free(gamepadIds);
     }
 
+    // Have SDL call SDL_AppIterate() at the desired framerate, rather than spinning the CPU.
+    if (app->fps > 0) {
+        char rate[16];
+        SDL_snprintf(rate, sizeof(rate), "%d", app->fps);
+        SDL_SetHint(SDL_HINT_MAIN_CALLBACK_RATE, rate);
+    }
+
     // Start the tick counter for the delta time.
     platform->timerLastTime = SDL_GetTicksNS();
+    platform->timerNextTime = platform->timerLastTime;
 
     // Random Number Generator
     pntr_app_random_set_seed(app, (uint64_t)SDL_GetPerformanceCounter());
@@ -876,16 +908,25 @@ bool pntr_app_platform_update_delta_time(pntr_app* app) {
     pntr_app_sdl_platform* platform = app->platform;
 
     Uint64 now = SDL_GetTicksNS();
-    uint64_t delta = now - platform->timerLastTime;
 
-    // Calculate if it's time to update
-    if (app->fps <= 0 || (delta > (1000000000.0f / (float)app->fps))) {
-        platform->timerLastTime = now;
-        app->deltaTime = (float)delta / 1000000000.0f;
-        return true;
+    // Calculate if it's time to update. SDL_HINT_MAIN_CALLBACK_RATE calls this about once a frame,
+    // give or take some jitter, so let it come in a little early, and keep to a schedule so that
+    // the updates still average out to app->fps.
+    if (app->fps > 0) {
+        uint64_t frame = SDL_NS_PER_SECOND / (uint64_t)app->fps;
+        if (now + frame / 4 < platform->timerNextTime) {
+            return false;
+        }
+
+        platform->timerNextTime += frame;
+        if (platform->timerNextTime < now) {
+            platform->timerNextTime = now + frame;
+        }
     }
 
-    return false;
+    app->deltaTime = (float)(now - platform->timerLastTime) / 1000000000.0f;
+    platform->timerLastTime = now;
+    return true;
 }
 
 #ifndef PNTR_APP_SET_ICON

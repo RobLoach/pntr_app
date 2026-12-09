@@ -16,8 +16,8 @@ nested guards:
 
 1. `#ifdef PNTR_APP_<PLATFORM>` so the file compiles to nothing unless selected.
 2. `#ifndef PNTR_APP_<PLATFORM>_H__` for the declarations, which are included twice: once by the
-   header-only pass in `include/pntr_app.h:833-839`, and once by the implementation pass at
-   `include/pntr_app.h:911-916`.
+   header-only pass in `include/pntr_app.h:945-953`, and once by the implementation pass at
+   `include/pntr_app.h:1024-1030`.
 3. `#if defined(PNTR_APP_IMPLEMENTATION) && !defined(PNTR_APP_HEADER_ONLY)` plus a
    `PNTR_APP_<PLATFORM>_IMPLEMENTATION_ONCE` guard for the function bodies.
 
@@ -27,7 +27,7 @@ pass. Anything that needs the platform SDK goes in the implementation block.
 
 ## The six required functions
 
-These are declared in `include/pntr_app.h:756-812` and are the entire surface the core calls.
+These are declared in `include/pntr_app.h:839-895` and are the entire surface the core calls.
 A backend defines all six, with these exact signatures.
 
 ### `bool pntr_app_platform_init(pntr_app* app)`
@@ -40,8 +40,8 @@ Must:
 - Allocate the backend's private state with `pntr_load_memory()`, zero it, and store it in
   `app->platform`. The core never touches that pointer; only `pntr_app_platform_close()` frees it.
 - Create the window or output device at whatever size the platform wants. `app->width` and
-  `app->height` are the *pixel buffer* size, not the window size; the SDL backend opens a window
-  at double that and scales.
+  `app->height` are the *pixel buffer* size, not the window size; the SDL, raylib and RGFW
+  backends open a resizable window at double that and scale.
 - Open any input devices, e.g. gamepads.
 - Seed the random number generator with something platform specific, via
   `pntr_app_random_set_seed(app, seed)`. The core has already seeded it with 0, which asks the
@@ -57,7 +57,7 @@ call `PNTR_APP_CLOSE_AUDIO` and `pntr_app_platform_close()` for you.)
 ### `bool pntr_app_platform_events(pntr_app* app)`
 
 Called once per frame, immediately after `pntr_app_pre_events()` and before `update()`
-(`include/pntr_app.h:1031`).
+(`include/pntr_app.h:1158-1161`).
 
 Must drain the platform's input queue, translate each input into a `pntr_app_event` and hand it to
 `pntr_app_process_event()`. See [Pushing input](#pushing-input).
@@ -77,7 +77,7 @@ define it, because their own loops (`retro_run()` in `include/pntr_app_libretro.
 
 Called once per frame after `update()`. Must push `app->screen` to the display. The screen is a
 `pntr_image`; use `app->screen->data`, `->width`, `->height` and `->pitch`. The pixel order is
-chosen for you in `include/pntr_app_platform.h:39-53` — SDL and libretro get
+chosen for you in `include/pntr_app_platform.h:43-58` — SDL and libretro get
 `PNTR_PIXELFORMAT_ARGB`, everything else gets `PNTR_PIXELFORMAT_RGBA`. Add the new platform to
 that block if it needs ARGB.
 
@@ -104,15 +104,25 @@ Called once per frame before `update()`. Two jobs:
 - Return whether it is time to run an update frame. Return `false` to skip `update()` and the
   render for this iteration.
 
-`app->fps` is the requested framerate, where 0 means "as fast as possible". The SDL backend
-returns `false` until a frame's worth of nanoseconds has passed; the CLI backend does its frame
-limiting inside `_events()` with `tb_peek_event()` and simply reports `1.0f / app->fps`.
+`app->fps` is the requested framerate, where 0 means "as fast as possible". On a pass that returns
+`false`, the core's loop skips `update()` and the render, calls `PNTR_APP_WAIT` if the backend
+defines it, and goes back round to `_events()`. Without that hook the loop busy-waits, so a backend
+that returns `false` should define it. How the backends pace themselves:
+
+- RGFW returns `false` until a frame has passed, and its `PNTR_APP_WAIT` sleeps in
+  `RGFW_waitForEvent()` until the next frame is due or an event comes in.
+- raylib always returns `true`; `SetTargetFPS()` paces the loop inside `EndDrawing()`.
+- The CLI backend does its frame limiting inside `_events()` with `tb_peek_event()` and simply
+  reports `1.0f / app->fps`.
+- SDL sets `SDL_HINT_MAIN_CALLBACK_RATE` to `app->fps`, so SDL sleeps between `SDL_AppIterate()`
+  calls. It still returns `false` until a frame is due, but keeps to a schedule and lets a call
+  come in up to a quarter of a frame early, so jitter in SDL's timing doesn't drop frames.
 
 Do not update the FPS counter here. The loop calls `pntr_app_update_fps()` itself.
 
 ### `bool pntr_app_platform_set_size(pntr_app* app, int width, int height)`
 
-Called from `pntr_app_set_size()` (`include/pntr_app.h:1599`) *after* the new backbuffer has been
+Called from `pntr_app_set_size()` (`include/pntr_app.h:1717`) *after* the new backbuffer has been
 created but *before* it is swapped in. `app->screen` is still the old buffer at this point.
 
 Must resize the window, texture or render target to accept a `width` x `height` pixel buffer, and
@@ -137,7 +147,7 @@ but six have no hook to infer from and must be declared in the backend's declara
 | `PNTR_APP_HAS_CHEAT` | `PNTR_APP_FEATURE_CHEAT` |
 
 They are bare `#define`s with no value, declared at the top of the declaration block with a
-comment listing what the platform does *not* support — see `include/pntr_app_cli.h:5-9`.
+comment listing what the platform does *not* support — see `include/pntr_app_cli.h:5-8`.
 
 The rest are derived by `pntr_app_has_feature()` in `include/pntr_app.h`, so defining the hook is
 all that is needed: `PNTR_APP_FEATURE_SOUND` from `PNTR_APP_PLAY_SOUND`,
@@ -168,6 +178,7 @@ falls back to the behaviour in the last column.
 | `PNTR_APP_PLAY_SOUND` | `void (pntr_sound* sound, bool loop)` | No-op |
 | `PNTR_APP_STOP_SOUND` | `void (pntr_sound* sound)` | No-op |
 | `PNTR_APP_SET_VOLUME` | `void (pntr_sound* sound, float volume)` | No-op |
+| `PNTR_APP_WAIT` | `void (pntr_app* app)` | The core's loop busy-waits until `_update_delta_time()` returns `true` |
 | `PNTR_APP_SOUND_PLAYING` | `bool (pntr_sound* sound)` | `pntr_sound_playing()` returns `false` |
 | `PNTR_LOAD_FILE` | `unsigned char* (const char* fileName, unsigned int* bytesRead)` | pntr's own `stdio` implementation |
 | `PNTR_SAVE_FILE` | `bool (const char* fileName, const void* data, unsigned int bytesToWrite)` | pntr's own `stdio` implementation |
@@ -237,19 +248,38 @@ check to catch it. Device ids need the same treatment: SDL joystick instance ids
 forever, so the SDL backend keeps its own slot table and translates with
 `pntr_app_sdl_gamepad_index()`.
 
+### Window keys
+
+Escape and F11 are not handled the same way everywhere yet:
+
+| Backend | Escape | F11 |
+| --- | --- | --- |
+| SDL | Quits the app; not forwarded | Toggles fullscreen at desktop resolution; not forwarded |
+| raylib | Quits the app (raylib's default exit key); still forwarded | Toggles borderless fullscreen at monitor resolution; not forwarded |
+| RGFW | Forwarded as `PNTR_APP_KEY_ESCAPE` | Toggles borderless fullscreen; not forwarded |
+| Web | Forwarded as `PNTR_APP_KEY_ESCAPE` | Toggles fullscreen on the canvas container; not forwarded |
+
 ### One `pntr_app_pre_events()` per frame
 
-`pntr_app_pre_events()` rolls the current input state into the "previous frame" state. Without it
-`pntr_app_key_pressed()`, `pntr_app_key_released()`, `pntr_app_gamepad_button_pressed()`,
-`pntr_app_mouse_button_pressed()` and the mouse wheel never reset, so a single press reads as held
-forever.
+`pntr_app_pre_events()` clears the per-frame input state. Without it `pntr_app_key_pressed()`,
+`pntr_app_key_released()`, `pntr_app_gamepad_button_pressed()`, `pntr_app_mouse_button_pressed()`
+and the mouse wheel never reset, so a single press reads as held forever.
 
-It must run exactly once per frame. If the backend uses the core's `main()` the core already
-handles it (`include/pntr_app.h:1031`). A backend with its own loop calls it itself:
+Presses and releases are recorded by `pntr_app_process_event()` as the events arrive, rather than
+by comparing this frame's state with the last one. So a key, mouse button or gamepad button that
+goes down and back up between two `update()` calls (a quick tap, or synthetic input) still reports
+both `*_pressed()` and `*_released()` for that update, while `*_down()` is already false. A
+`KEY_DOWN` for a key that is already down (a key repeat) doesn't report another press, and an up
+event for something that isn't down doesn't report a release.
 
-- libretro, at the top of `retro_run()` before `_events()` (`include/pntr_app_libretro.h:751`).
-- ESP32, at the top of `pntr_app_esp32_loop()` (`include/pntr_app_esp32.h:1185`).
-- SDL, at the **end** of `SDL_AppIterate()` (`include/pntr_app_sdl.h:286`). SDL3 delivers events
+It must run exactly once per frame, and only after `update()` has seen the input. Loops that go
+round more often than they call `update()` skip it on those passes, or a press that lands on one
+of them is rolled over before `update()` ever sees it. If the backend uses the core's `main()` the
+core already handles it (`include/pntr_app.h:1159`). A backend with its own loop calls it itself:
+
+- libretro, at the top of `retro_run()` before `_events()` (`include/pntr_app_libretro.h:770`).
+- ESP32, at the top of `pntr_app_esp32_loop()` (`include/pntr_app_esp32.h:1188`), skipped when the last pass didn't update.
+- SDL, after `update()` in `SDL_AppIterate()` (`include/pntr_app_sdl.h:283`). SDL3 delivers events
   through `SDL_AppEvent()` *before* `SDL_AppIterate()` runs, so rolling the state over at the top
   of iterate would discard the presses `update()` has not seen yet. Any backend whose event
   delivery happens before its frame callback needs the same ordering.
@@ -258,7 +288,7 @@ handles it (`include/pntr_app.h:1031`). A backend with its own loop calls it its
 
 The core decides which kind of movement you reported by looking at the delta fields, in the
 `PNTR_APP_EVENTTYPE_MOUSE_MOVE` case of `pntr_app_process_event()`
-(`include/pntr_app.h:1315`). This is the only signal; there is no separate event type.
+(`include/pntr_app.h:1444`). This is the only signal; there is no separate event type.
 
 - **Absolute position.** Leave `mouseDeltaX` and `mouseDeltaY` at zero and set `mouseX`/`mouseY`
   to the position in *screen buffer* pixels. The core derives the delta as
@@ -274,15 +304,19 @@ fields zero expecting it to mean anything. Either way the core clamps the result
 
 Both styles are in use, chosen by whether the cursor is captured:
 
-- SDL checks `SDL_GetWindowRelativeMouseMode()` and reports deltas when captured, otherwise
-  unprojected absolute coordinates (`pntr_app_platform_fix_mouse_coordinates()`).
+- SDL enables `SDL_SetWindowRelativeMouseMode()` when `pntr_app_show_mouse(app, false)` hides
+  the cursor, then checks `SDL_GetWindowRelativeMouseMode()` and reports deltas scaled to screen
+  pixels when captured, otherwise unprojected absolute coordinates
+  (`pntr_app_platform_fix_mouse_coordinates()`).
 - raylib checks `IsCursorHidden()` and does the same (`pntr_app_raylib_fix_mouse_coordinates()`).
 - libretro reports absolute for `RETRO_DEVICE_POINTER` and relative for `RETRO_DEVICE_MOUSE`.
 - Web, CLI and ESP32 only ever report absolute positions.
 
-For `PNTR_APP_EVENTTYPE_MOUSE_WHEEL`, set `mouseWheel` to `1` for up and `-1` for down; the core
-fills in `mouseX`/`mouseY` from its own state. Same for the mouse button events — do not bother
-setting a position on those.
+For `PNTR_APP_EVENTTYPE_MOUSE_WHEEL`, set `mouseWheel` to `1` for up and `-1` for down, and
+`mouseWheelX` to `1` for right and `-1` for left. The core sums every wheel event in a frame, so
+`pntr_app_mouse_wheel()` and `pntr_app_mouse_wheel_x()` may exceed `1`. The core also fills in
+`mouseX`/`mouseY` from its own state. Same for the mouse button events — do not bother setting a
+position on those.
 
 ### Scaling and letterboxing
 
@@ -305,7 +339,9 @@ pntr_app_unproject_mouse(app->screen->width, app->screen->height,
 bars top and bottom or left and right. `pntr_app_unproject_mouse()` converts a window position
 back onto the screen, clamping positions that land on a letterbox bar to the nearest edge. The
 SDL backend uses both (`pntr_app_platform_get_destination()` and
-`pntr_app_platform_fix_mouse_coordinates()`).
+`pntr_app_platform_fix_mouse_coordinates()`), as do raylib and RGFW. RGFW has no GPU renderer, so it
+scales the screen into a window-sized `RGFW_surface` with a nearest-neighbour blit, rebuilt when
+the window or the screen changes size.
 
 ## Backend skeleton
 
@@ -521,53 +557,56 @@ bool pntr_app_platform_set_size(pntr_app* app, int width, int height) {
 Derived from the current headers. "yes" means the backend implements it; a blank means it does
 not.
 
-| | CLI | SDL | raylib | Web | libretro | ESP32 |
-| --- | --- | --- | --- | --- | --- | --- |
-| `pntr_app_platform_init` | yes | yes | yes | yes | yes | yes |
-| `pntr_app_platform_events` | yes | callbacks | yes | yes | yes | yes |
-| `pntr_app_platform_render` | yes | yes | yes | yes | yes | yes |
-| `pntr_app_platform_close` | yes | yes | yes | yes | yes | yes |
-| `pntr_app_platform_update_delta_time` | yes | yes | yes | yes | yes | yes |
-| `pntr_app_platform_set_size` | yes | yes | yes | yes | yes | yes |
-| `PNTR_APP_NO_ENTRY` | | yes | | | yes | yes |
-| `PNTR_APP_HAS_KEYBOARD` | yes | yes | yes | yes | yes | |
-| `PNTR_APP_HAS_MOUSE` | yes | yes | yes | yes | yes | yes (touch) |
-| `PNTR_APP_HAS_GAMEPAD` | | yes | yes | yes | yes | |
-| `PNTR_APP_HAS_FILE_DROPPED` | | yes | yes | yes | | |
-| `PNTR_APP_HAS_SAVE_LOAD` | | yes | yes | yes | yes | |
-| `PNTR_APP_HAS_CHEAT` | | | | | yes | |
-| Mouse wheel | yes | yes | yes | yes | yes | |
-| Relative mouse movement | | yes | yes | | yes | |
-| Save / load trigger | | F5 / F9 | F5 / F9 | JavaScript | `retro_serialize` | |
-| `PNTR_APP_LOG` | yes | yes | yes | yes | yes | yes |
-| `PNTR_APP_SHOW_MOUSE` | | yes | yes | yes | yes | |
-| `PNTR_APP_SET_TITLE` | | yes | yes | yes | | |
-| `PNTR_APP_SET_ICON` | | yes | yes | yes | | |
-| `PNTR_APP_SET_CLIPBOARD` | | yes | yes | yes | | |
-| `PNTR_APP_CLIPBOARD` | | yes | yes | yes | | |
-| `PNTR_APP_OPTION` | | | | | yes | |
-| `PNTR_APP_INIT_AUDIO` | | yes | | | yes | |
-| `PNTR_APP_CLOSE_AUDIO` | | yes | | | yes | |
-| `PNTR_APP_LOAD_SOUND_FROM_MEMORY` | | yes | yes | yes | yes | |
-| `PNTR_APP_UNLOAD_SOUND` | | yes | yes | yes | yes | |
-| `PNTR_APP_PLAY_SOUND` | | yes | yes | yes | yes | |
-| `PNTR_APP_STOP_SOUND` | | yes | yes | yes | yes | |
-| `PNTR_APP_SET_VOLUME` | | yes | yes | yes | yes | |
-| `PNTR_APP_SOUND_PLAYING` | | yes | yes | yes | yes | |
-| `PNTR_LOAD_FILE` | | yes | yes | | yes | SD only |
-| `PNTR_SAVE_FILE` | | yes | yes | | yes | SD only |
+| | CLI | SDL | raylib | RGFW | Web | libretro | ESP32 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `pntr_app_platform_init` | yes | yes | yes | yes | yes | yes | yes |
+| `pntr_app_platform_events` | yes | callbacks | yes | yes | yes | yes | yes |
+| `pntr_app_platform_render` | yes | yes | yes | yes | yes | yes | yes |
+| `pntr_app_platform_close` | yes | yes | yes | yes | yes | yes | yes |
+| `pntr_app_platform_update_delta_time` | yes | yes | yes | yes | yes | yes | yes |
+| `pntr_app_platform_set_size` | yes | yes | yes | yes | yes | yes | yes |
+| `PNTR_APP_NO_ENTRY` | | yes | | | | yes | yes |
+| `PNTR_APP_HAS_KEYBOARD` | yes | yes | yes | yes | yes | yes | |
+| `PNTR_APP_HAS_MOUSE` | yes | yes | yes | yes | yes | yes | yes (touch) |
+| `PNTR_APP_HAS_GAMEPAD` | | yes | yes | | yes | yes | |
+| `PNTR_APP_HAS_FILE_DROPPED` | | yes | yes | yes | yes | | |
+| `PNTR_APP_HAS_SAVE_LOAD` | | yes | yes | yes | yes | yes | |
+| `PNTR_APP_HAS_CHEAT` | | | | | | yes | |
+| Mouse wheel | yes | yes | yes | yes | yes | yes | |
+| Relative mouse movement | | yes | yes | | | yes | |
+| Save / load trigger | | F5 / F9 | F5 / F9 | F5 / F9 | JavaScript | `retro_serialize` | |
+| `PNTR_APP_LOG` | yes | yes | yes | | yes | yes | yes |
+| `PNTR_APP_SHOW_MOUSE` | | yes | yes | | yes | yes | |
+| `PNTR_APP_SET_TITLE` | | yes | yes | yes | yes | | |
+| `PNTR_APP_SET_ICON` | | yes | yes | yes | yes | | |
+| `PNTR_APP_SET_CLIPBOARD` | | yes | yes | | yes | | |
+| `PNTR_APP_CLIPBOARD` | | yes | yes | | yes | | |
+| `PNTR_APP_OPTION` | | | | | | yes | |
+| `PNTR_APP_INIT_AUDIO` | | yes | | | | yes | |
+| `PNTR_APP_CLOSE_AUDIO` | | yes | | | | yes | |
+| `PNTR_APP_LOAD_SOUND_FROM_MEMORY` | | yes | yes | | yes | yes | |
+| `PNTR_APP_UNLOAD_SOUND` | | yes | yes | | yes | yes | |
+| `PNTR_APP_PLAY_SOUND` | | yes | yes | | yes | yes | |
+| `PNTR_APP_STOP_SOUND` | | yes | yes | | yes | yes | |
+| `PNTR_APP_SET_VOLUME` | | yes | yes | | yes | yes | |
+| `PNTR_APP_SOUND_PLAYING` | | yes | yes | | yes | yes | |
+| `PNTR_LOAD_FILE` | | yes | yes | | | yes | SD only |
+| `PNTR_SAVE_FILE` | | yes | yes | | | yes | SD only |
 
 Known gaps, so a new backend knows what it is allowed to leave out:
 
-- **CLI and ESP32 define no sound hooks at all.** Every sound call is a silent no-op there and
+- **CLI, RGFW and ESP32 define no sound hooks at all.** Every sound call is a silent no-op there and
   `pntr_load_sound()` returns `NULL`.
-- **Cheats are libretro-only.** `PNTR_APP_EVENTTYPE_CHEAT` is pushed from
+- **Cheats and reset are libretro-only.** `PNTR_APP_EVENTTYPE_CHEAT`,
+  `PNTR_APP_EVENTTYPE_CHEAT_RESET` and `PNTR_APP_EVENTTYPE_RESET` are pushed from
   `include/pntr_app_libretro.h` and nowhere else.
-- **File drop is SDL, raylib and web only.**
+- **File drop is SDL, raylib, RGFW and web only.**
 - **raylib and web have no `PNTR_APP_INIT_AUDIO`/`PNTR_APP_CLOSE_AUDIO`.** raylib calls
   `InitAudioDevice()` and `CloseAudioDevice()` inside its own init and close; the web backend has
   nothing to start.
 - **ESP32 has no keyboard or gamepad**, and its touch panel is reported as mouse events, so it
   declares `PNTR_APP_HAS_MOUSE` only.
 - **ESP32's `PNTR_LOAD_FILE`/`PNTR_SAVE_FILE` only exist under `PNTR_APP_ESP32_SD`.**
-- **CLI and web use pntr's default `stdio` file loading.**
+- **CLI, RGFW and web use pntr's default `stdio` file loading.**
+- **RGFW has no gamepad, clipboard or cursor hooks**, and no `PNTR_APP_LOG`, so logging falls back
+  to the core's `printf()`/`fprintf(stderr)`.
