@@ -100,4 +100,11 @@ if(UNIX)
         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
     )
     set_tests_properties(pntr_app_tcl_test_stdin PROPERTIES PASS_REGULAR_EXPRESSION "^2\n\n4\nerror: stdin:6: invalid command name \"bogus\"\n4\n$")
+
+    # Each reply is one line, with newlines and backslashes escaped, and puts goes to stderr.
+    add_test(NAME pntr_app_tcl_test_stdin_replies
+        COMMAND sh -c "printf 'puts hello\\nset x \"a\\\\nb\\\\\\\\c\"\\nerror \"bad\\\\nthing\"\\n' | $<TARGET_FILE:pntr_app_tcl_test> 2>/dev/null"
+        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+    )
+    set_tests_properties(pntr_app_tcl_test_stdin_replies PROPERTIES PASS_REGULAR_EXPRESSION "^\na\\\\nb\\\\\\\\c\nerror: stdin:3: bad\\\\nthing\n$")
 endif()
