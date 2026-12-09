@@ -2399,6 +2399,27 @@ PNTR_APP_API bool pntr_app_manual_save_load_data(pntr_app* app, pntr_app_event* 
         if (data == NULL) {
             return false;
         }
+
+        // A corrupt or empty file isn't loaded, as the decoder would silently stop at the first
+        // bad character, handing the application less than it saved.
+        const char* encoded = (const char*)data;
+        bool valid = size > 0;
+        for (unsigned int i = 0; valid && i < size; i++) {
+            char c = encoded[i];
+            if (c == '=') {
+                // Padding only comes at the end.
+                valid = i + 2 >= size && (i + 1 == size || encoded[i + 1] == '=');
+            }
+            else {
+                valid = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '+' || c == '/';
+            }
+        }
+        if (!valid) {
+            pntr_app_log(PNTR_APP_LOG_ERROR, "pntr_app: The save file is corrupt");
+            pntr_unload_file((unsigned char*)data);
+            return false;
+        }
+
         size_t decoded_size = b64_decoded_size((const char*)data, (size_t)size);
         unsigned char* saveData = (unsigned char*)pntr_load_memory(decoded_size + (size_t)1);
         if (saveData == NULL) {
