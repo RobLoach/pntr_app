@@ -437,14 +437,20 @@ struct pntr_app {
 
     // Input state
 
+    // Input edges (the *Pressed and *Released state) are recorded as the events arrive, and
+    // cleared in pntr_app_pre_events(). A press and release that both land between two update()
+    // calls is then reported as both pressed and released for that update, while down is false.
+
     // Keyboard
     bool keysChanged;
     bool keysDown[PNTR_APP_KEY_LAST];
-    bool keysDownLast[PNTR_APP_KEY_LAST];
+    bool keysPressed[PNTR_APP_KEY_LAST];
+    bool keysReleased[PNTR_APP_KEY_LAST];
 
     // Gamepad
     int gamepadButtonState[PNTR_APP_MAX_GAMEPADS];
-    int gamepadButtonStatePrevious[PNTR_APP_MAX_GAMEPADS];
+    int gamepadButtonPressed[PNTR_APP_MAX_GAMEPADS];
+    int gamepadButtonReleased[PNTR_APP_MAX_GAMEPADS];
 
     // Mouse
     float mouseX;
@@ -456,7 +462,8 @@ struct pntr_app {
     bool mouseWheelChanged;
     bool mouseChanged;
     bool mouseButtonsDown[PNTR_APP_MOUSE_BUTTON_LAST];
-    bool mouseButtonsDownLast[PNTR_APP_MOUSE_BUTTON_LAST];
+    bool mouseButtonsPressed[PNTR_APP_MOUSE_BUTTON_LAST];
+    bool mouseButtonsReleased[PNTR_APP_MOUSE_BUTTON_LAST];
     bool mouseButtonsChanged;
 
     // Command Line Arguments
@@ -815,6 +822,37 @@ typedef enum pntr_app_feature {
 PNTR_APP_API bool pntr_app_has_feature(pntr_app* app, pntr_app_feature feature);
 
 /**
+ * Find the key with the given name, ignoring case.
+ *
+ * A single character is its own key, like "a", "5" or "/". Other keys have names like "space",
+ * "enter", "esc", "left", "pageup", "f1" to "f25", "shift", "ctrl", "alt", "super", and "rshift",
+ * "rctrl", "ralt" and "rsuper" for the ones on the right.
+ *
+ * @param name The name of the key.
+ *
+ * @return The key, or PNTR_APP_KEY_INVALID if there's no key with that name.
+ */
+PNTR_APP_API pntr_app_key pntr_app_key_from_name(const char* name);
+
+/**
+ * Find the gamepad button with the given name, ignoring case.
+ *
+ * @param name One of up, right, down, left, a, b, x, y, lb, lt, rb, rt, select, menu, start, l3 or r3.
+ *
+ * @return The button, or PNTR_APP_GAMEPAD_BUTTON_UNKNOWN if there's no button with that name.
+ */
+PNTR_APP_API pntr_app_gamepad_button pntr_app_gamepad_button_from_name(const char* name);
+
+/**
+ * Find the mouse button with the given name, ignoring case.
+ *
+ * @param name One of left, right, middle, x1 or x2.
+ *
+ * @return The button, or PNTR_APP_MOUSE_BUTTON_UNKNOWN if there's no button with that name.
+ */
+PNTR_APP_API pntr_app_mouse_button pntr_app_mouse_button_from_name(const char* name);
+
+/**
  * Work out where a screen should be drawn inside a surface, keeping its aspect ratio.
  *
  * The screen is scaled up as far as it will go and centered, which leaves equal bars on either
@@ -957,9 +995,11 @@ PNTR_APP_API void pntr_app_update_fps(pntr_app* app);
 /**
  * Manually save/load the data.
  *
+ * @return True when the file was written or read, false otherwise.
+ *
  * @internal
  */
-PNTR_APP_API void pntr_app_manual_save_load_data(pntr_app* app, pntr_app_event* event, const char* fileName);
+PNTR_APP_API bool pntr_app_manual_save_load_data(pntr_app* app, pntr_app_event* event, const char* fileName);
 
 /**
  * The size of the header written by pntr_app_save_header_write(): the "PNTR" magic, then the
@@ -1192,10 +1232,9 @@ void pntr_app_emscripten_update_loop(void* application) {
             }
         }
 
-        // Roll the input state over for the next frame, now that update() has had a chance to
-        // see it. Rolling over before the events, the way the platforms that poll their input
-        // do, would snapshot the same frame's keys into keysDownLast and hide every edge, so
-        // pntr_app_key_pressed() and pntr_app_key_released() would never report anything.
+        // Clear the input edges for the next frame, now that update() has had a chance to see
+        // them. The browser delivers its input events between frames, so clearing at the top of
+        // the loop would wipe the presses and releases update() hasn't seen yet.
         //
         // This has to stay inside the delta time check: on the frames it skips, update() never
         // ran, so rolling over would discard an edge the application hasn't seen yet.
@@ -1237,15 +1276,28 @@ int main(int argc, char* argv[]) {
         // reached on the other platforms.
         emscripten_set_main_loop_arg(pntr_app_emscripten_update_loop, &app, 0, 1);
     #else
+        bool updated = true;
         do {
-            // Events
-            pntr_app_pre_events(&app);
+            // Events. Only roll the input state over once update() has seen it, otherwise the
+            // passes that skip update() would hide edges like pntr_app_key_pressed().
+            if (updated) {
+                pntr_app_pre_events(&app);
+            }
             if (!pntr_app_platform_events(&app)) {
                 break;
             }
 
+            // Wait for the next frame, rather than spinning the CPU, when it's not time to update.
+            updated = pntr_app_platform_update_delta_time(&app);
+            if (!updated) {
+                #ifdef PNTR_APP_WAIT
+                    PNTR_APP_WAIT(&app);
+                #endif
+                continue;
+            }
+
             // Update callback
-            if (pntr_app_platform_update_delta_time(&app) && app.update != NULL) {
+            if (app.update != NULL) {
                 pntr_app_update_fps(&app);
                 if (!app.update(&app, app.screen)) {
                     break;
@@ -1513,20 +1565,34 @@ PNTR_APP_API void pntr_app_process_event(pntr_app* app, pntr_app_event* event) {
     }
 
     switch (event->type) {
+        // Edges are only recorded when the state actually changes, so a key repeat (a KEY_DOWN
+        // for a key that is already down) doesn't report another press.
         case PNTR_APP_EVENTTYPE_KEY_DOWN:
+            if (!app->keysDown[event->key]) {
+                app->keysPressed[event->key] = true;
+            }
             app->keysDown[event->key] = true;
             app->keysChanged = true;
             break;
         case PNTR_APP_EVENTTYPE_KEY_UP:
+            if (app->keysDown[event->key]) {
+                app->keysReleased[event->key] = true;
+            }
             app->keysDown[event->key] = false;
             app->keysChanged = true;
             break;
-        case PNTR_APP_EVENTTYPE_GAMEPAD_BUTTON_DOWN:
-            app->gamepadButtonState[event->gamepad] |= PNTR_APP_GAMEPAD_BUTTON_FLAG(event->gamepadButton);
+        case PNTR_APP_EVENTTYPE_GAMEPAD_BUTTON_DOWN: {
+            int flag = PNTR_APP_GAMEPAD_BUTTON_FLAG(event->gamepadButton);
+            app->gamepadButtonPressed[event->gamepad] |= flag & ~app->gamepadButtonState[event->gamepad];
+            app->gamepadButtonState[event->gamepad] |= flag;
             break;
-        case PNTR_APP_EVENTTYPE_GAMEPAD_BUTTON_UP:
-            app->gamepadButtonState[event->gamepad] &= ~PNTR_APP_GAMEPAD_BUTTON_FLAG(event->gamepadButton);
+        }
+        case PNTR_APP_EVENTTYPE_GAMEPAD_BUTTON_UP: {
+            int flag = PNTR_APP_GAMEPAD_BUTTON_FLAG(event->gamepadButton);
+            app->gamepadButtonReleased[event->gamepad] |= flag & app->gamepadButtonState[event->gamepad];
+            app->gamepadButtonState[event->gamepad] &= ~flag;
             break;
+        }
         case PNTR_APP_EVENTTYPE_MOUSE_MOVE:
             // Passing in a delta change means we're acting on mouse move rather than position.
             if (event->mouseDeltaX != 0 || event->mouseDeltaY != 0) {
@@ -1572,12 +1638,18 @@ PNTR_APP_API void pntr_app_process_event(pntr_app* app, pntr_app_event* event) {
             event->mouseY = app->mouseY;
             break;
         case PNTR_APP_EVENTTYPE_MOUSE_BUTTON_DOWN:
+            if (!app->mouseButtonsDown[event->mouseButton]) {
+                app->mouseButtonsPressed[event->mouseButton] = true;
+            }
             app->mouseButtonsDown[event->mouseButton] = true;
             app->mouseButtonsChanged = true;
             event->mouseX = app->mouseX;
             event->mouseY = app->mouseY;
             break;
         case PNTR_APP_EVENTTYPE_MOUSE_BUTTON_UP:
+            if (app->mouseButtonsDown[event->mouseButton]) {
+                app->mouseButtonsReleased[event->mouseButton] = true;
+            }
             app->mouseButtonsDown[event->mouseButton] = false;
             app->mouseButtonsChanged = true;
             event->mouseX = app->mouseX;
@@ -1595,15 +1667,17 @@ PNTR_APP_API void pntr_app_process_event(pntr_app* app, pntr_app_event* event) {
 
 PNTR_APP_API void pntr_app_pre_events(pntr_app* app) {
     if (app->keysChanged) {
-        // Move the active keys to the last keys.
+        // Clear the key presses and releases that the last update() saw.
         for (int i = PNTR_APP_KEY_FIRST; i < PNTR_APP_KEY_LAST; i++) {
-            app->keysDownLast[i] = app->keysDown[i];
+            app->keysPressed[i] = false;
+            app->keysReleased[i] = false;
         }
         app->keysChanged = false;
     }
 
     for (int i = 0; i < PNTR_APP_MAX_GAMEPADS; i++) {
-        app->gamepadButtonStatePrevious[i] = app->gamepadButtonState[i];
+        app->gamepadButtonPressed[i] = 0;
+        app->gamepadButtonReleased[i] = 0;
     }
 
     if (app->mouseWheelChanged) {
@@ -1614,7 +1688,8 @@ PNTR_APP_API void pntr_app_pre_events(pntr_app* app) {
 
     if (app->mouseButtonsChanged) {
         for (int i = PNTR_APP_MOUSE_BUTTON_FIRST; i < PNTR_APP_MOUSE_BUTTON_LAST; i++) {
-            app->mouseButtonsDownLast[i] = app->mouseButtonsDown[i];
+            app->mouseButtonsPressed[i] = false;
+            app->mouseButtonsReleased[i] = false;
         }
         app->mouseButtonsChanged = false;
     }
@@ -1627,7 +1702,7 @@ PNTR_APP_API void pntr_app_pre_events(pntr_app* app) {
 }
 
 PNTR_APP_API bool pntr_app_key_pressed(pntr_app* app, pntr_app_key key) {
-    return app->keysDown[key] && !app->keysDownLast[key];
+    return app->keysPressed[key];
 }
 
 PNTR_APP_API bool pntr_app_key_down(pntr_app* app, pntr_app_key key) {
@@ -1635,7 +1710,7 @@ PNTR_APP_API bool pntr_app_key_down(pntr_app* app, pntr_app_key key) {
 }
 
 PNTR_APP_API bool pntr_app_key_released(pntr_app* app, pntr_app_key key) {
-    return !app->keysDown[key] && app->keysDownLast[key];
+    return app->keysReleased[key];
 }
 
 PNTR_APP_API bool pntr_app_key_up(pntr_app* app, pntr_app_key key) {
@@ -1658,8 +1733,7 @@ PNTR_APP_API bool pntr_app_gamepad_button_pressed(pntr_app* app, int gamepad, pn
 
     if (gamepad < 0) {
         for (int i = 0; i < PNTR_APP_MAX_GAMEPADS; i++) {
-            if ((app->gamepadButtonStatePrevious[i] & PNTR_APP_GAMEPAD_BUTTON_FLAG(button)) == 0 &&
-			    (app->gamepadButtonState[i] & PNTR_APP_GAMEPAD_BUTTON_FLAG(button)) != 0) {
+            if ((app->gamepadButtonPressed[i] & PNTR_APP_GAMEPAD_BUTTON_FLAG(button)) != 0) {
                 return true;
             }
         }
@@ -1671,8 +1745,7 @@ PNTR_APP_API bool pntr_app_gamepad_button_pressed(pntr_app* app, int gamepad, pn
         return false;
     }
 
-    return ((app->gamepadButtonStatePrevious[gamepad] & PNTR_APP_GAMEPAD_BUTTON_FLAG(button)) == 0 &&
-			(app->gamepadButtonState[gamepad] & PNTR_APP_GAMEPAD_BUTTON_FLAG(button)) != 0);
+    return (app->gamepadButtonPressed[gamepad] & PNTR_APP_GAMEPAD_BUTTON_FLAG(button)) != 0;
 }
 
 /**
@@ -1722,8 +1795,7 @@ PNTR_APP_API bool pntr_app_gamepad_button_released(pntr_app* app, int gamepad, p
 
     if (gamepad < 0) {
         for (int i = 0; i < PNTR_APP_MAX_GAMEPADS; i++) {
-            if ((app->gamepadButtonState[i] & PNTR_APP_GAMEPAD_BUTTON_FLAG(button)) == 0 &&
-			    (app->gamepadButtonStatePrevious[i] & PNTR_APP_GAMEPAD_BUTTON_FLAG(button)) != 0) {
+            if ((app->gamepadButtonReleased[i] & PNTR_APP_GAMEPAD_BUTTON_FLAG(button)) != 0) {
                 return true;
             }
         }
@@ -1735,8 +1807,7 @@ PNTR_APP_API bool pntr_app_gamepad_button_released(pntr_app* app, int gamepad, p
         return false;
     }
 
-    return ((app->gamepadButtonState[gamepad] & PNTR_APP_GAMEPAD_BUTTON_FLAG(button)) == 0 &&
-			(app->gamepadButtonStatePrevious[gamepad] & PNTR_APP_GAMEPAD_BUTTON_FLAG(button)) != 0);
+    return (app->gamepadButtonReleased[gamepad] & PNTR_APP_GAMEPAD_BUTTON_FLAG(button)) != 0;
 }
 
 PNTR_APP_API float pntr_app_mouse_x(pntr_app* app) {
@@ -1764,7 +1835,7 @@ PNTR_APP_API int pntr_app_mouse_wheel_x(pntr_app* app) {
 }
 
 PNTR_APP_API bool pntr_app_mouse_button_pressed(pntr_app* app, pntr_app_mouse_button button) {
-    return app->mouseButtonsDown[button] && !app->mouseButtonsDownLast[button];
+    return app->mouseButtonsPressed[button];
 }
 
 PNTR_APP_API bool pntr_app_mouse_button_down(pntr_app* app, pntr_app_mouse_button button) {
@@ -1772,7 +1843,7 @@ PNTR_APP_API bool pntr_app_mouse_button_down(pntr_app* app, pntr_app_mouse_butto
 }
 
 PNTR_APP_API bool pntr_app_mouse_button_released(pntr_app* app, pntr_app_mouse_button button) {
-    return !app->mouseButtonsDown[button] && app->mouseButtonsDownLast[button];
+    return app->mouseButtonsReleased[button];
 }
 PNTR_APP_API bool pntr_app_mouse_button_up(pntr_app* app, pntr_app_mouse_button button) {
     return !pntr_app_mouse_button_down(app, button);
@@ -1822,10 +1893,11 @@ PNTR_APP_API bool pntr_app_set_size(pntr_app* app, int width, int height) {
         return false;
     }
 
-    // Swap the buffers
-    pntr_image* oldScreen = app->screen;
-    app->screen = new_screen;
-    pntr_unload_image(oldScreen);
+    // Swap the buffers in place, so that the screen pointer update() was given stays valid.
+    pntr_image oldScreen = *app->screen;
+    *app->screen = *new_screen;
+    *new_screen = oldScreen;
+    pntr_unload_image(new_screen);
     app->width = app->screen->width;
     app->height = app->screen->height;
 
@@ -2127,6 +2199,145 @@ PNTR_APP_API bool pntr_app_has_feature(pntr_app* app, pntr_app_feature feature) 
     }
 }
 
+/**
+ * Whether two names are the same, ignoring the case of ASCII letters.
+ */
+static bool _pntr_app_name_equals(const char* a, const char* b) {
+    for (;; a++, b++) {
+        char x = (*a >= 'A' && *a <= 'Z') ? (char)(*a - 'A' + 'a') : *a;
+        char y = (*b >= 'A' && *b <= 'Z') ? (char)(*b - 'A' + 'a') : *b;
+        if (x != y) {
+            return false;
+        }
+        if (x == '\0') {
+            return true;
+        }
+    }
+}
+
+PNTR_APP_API pntr_app_key pntr_app_key_from_name(const char* name) {
+    if (name == NULL || name[0] == '\0') {
+        return PNTR_APP_KEY_INVALID;
+    }
+
+    // A single character: letters, digits and punctuation map to their own key.
+    if (name[1] == '\0') {
+        char c = (name[0] >= 'a' && name[0] <= 'z') ? (char)(name[0] - 'a' + 'A') : name[0];
+        switch (c) {
+            case ' ': case '\'': case ',': case '-': case '.': case '/': case ';': case '=':
+            case '[': case '\\': case ']': case '`':
+                return (pntr_app_key)c;
+            default:
+                if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) {
+                    return (pntr_app_key)c;
+                }
+                return PNTR_APP_KEY_INVALID;
+        }
+    }
+
+    // Function keys, f1 to f25, with nothing after the number.
+    if ((name[0] == 'f' || name[0] == 'F') && name[1] >= '1' && name[1] <= '9') {
+        int number = name[1] - '0';
+        if (name[2] >= '0' && name[2] <= '9') {
+            number = number * 10 + (name[2] - '0');
+            name++;
+        }
+        if (name[2] == '\0' && number <= 25) {
+            return (pntr_app_key)(PNTR_APP_KEY_F1 + number - 1);
+        }
+        return PNTR_APP_KEY_INVALID;
+    }
+
+    static const struct {
+        const char* name;
+        pntr_app_key key;
+    } keys[] = {
+        {"space", PNTR_APP_KEY_SPACE},
+        {"escape", PNTR_APP_KEY_ESCAPE},
+        {"esc", PNTR_APP_KEY_ESCAPE},
+        {"enter", PNTR_APP_KEY_ENTER},
+        {"return", PNTR_APP_KEY_ENTER},
+        {"tab", PNTR_APP_KEY_TAB},
+        {"backspace", PNTR_APP_KEY_BACKSPACE},
+        {"insert", PNTR_APP_KEY_INSERT},
+        {"delete", PNTR_APP_KEY_DELETE},
+        {"right", PNTR_APP_KEY_RIGHT},
+        {"left", PNTR_APP_KEY_LEFT},
+        {"down", PNTR_APP_KEY_DOWN},
+        {"up", PNTR_APP_KEY_UP},
+        {"pageup", PNTR_APP_KEY_PAGE_UP},
+        {"pagedown", PNTR_APP_KEY_PAGE_DOWN},
+        {"home", PNTR_APP_KEY_HOME},
+        {"end", PNTR_APP_KEY_END},
+        {"shift", PNTR_APP_KEY_LEFT_SHIFT},
+        {"ctrl", PNTR_APP_KEY_LEFT_CONTROL},
+        {"control", PNTR_APP_KEY_LEFT_CONTROL},
+        {"alt", PNTR_APP_KEY_LEFT_ALT},
+        {"super", PNTR_APP_KEY_LEFT_SUPER},
+        {"rshift", PNTR_APP_KEY_RIGHT_SHIFT},
+        {"rctrl", PNTR_APP_KEY_RIGHT_CONTROL},
+        {"ralt", PNTR_APP_KEY_RIGHT_ALT},
+        {"rsuper", PNTR_APP_KEY_RIGHT_SUPER},
+        {"menu", PNTR_APP_KEY_MENU},
+    };
+    for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
+        if (_pntr_app_name_equals(name, keys[i].name)) {
+            return keys[i].key;
+        }
+    }
+    return PNTR_APP_KEY_INVALID;
+}
+
+PNTR_APP_API pntr_app_gamepad_button pntr_app_gamepad_button_from_name(const char* name) {
+    static const struct {
+        const char* name;
+        pntr_app_gamepad_button button;
+    } buttons[] = {
+        {"up", PNTR_APP_GAMEPAD_BUTTON_UP},
+        {"right", PNTR_APP_GAMEPAD_BUTTON_RIGHT},
+        {"down", PNTR_APP_GAMEPAD_BUTTON_DOWN},
+        {"left", PNTR_APP_GAMEPAD_BUTTON_LEFT},
+        {"y", PNTR_APP_GAMEPAD_BUTTON_Y},
+        {"b", PNTR_APP_GAMEPAD_BUTTON_B},
+        {"a", PNTR_APP_GAMEPAD_BUTTON_A},
+        {"x", PNTR_APP_GAMEPAD_BUTTON_X},
+        {"lb", PNTR_APP_GAMEPAD_BUTTON_LEFT_SHOULDER},
+        {"lt", PNTR_APP_GAMEPAD_BUTTON_LEFT_TRIGGER},
+        {"rb", PNTR_APP_GAMEPAD_BUTTON_RIGHT_SHOULDER},
+        {"rt", PNTR_APP_GAMEPAD_BUTTON_RIGHT_TRIGGER},
+        {"select", PNTR_APP_GAMEPAD_BUTTON_SELECT},
+        {"menu", PNTR_APP_GAMEPAD_BUTTON_MENU},
+        {"start", PNTR_APP_GAMEPAD_BUTTON_START},
+        {"l3", PNTR_APP_GAMEPAD_BUTTON_LEFT_THUMB},
+        {"r3", PNTR_APP_GAMEPAD_BUTTON_RIGHT_THUMB},
+    };
+    for (size_t i = 0; name != NULL && i < sizeof(buttons) / sizeof(buttons[0]); i++) {
+        if (_pntr_app_name_equals(name, buttons[i].name)) {
+            return buttons[i].button;
+        }
+    }
+    return PNTR_APP_GAMEPAD_BUTTON_UNKNOWN;
+}
+
+PNTR_APP_API pntr_app_mouse_button pntr_app_mouse_button_from_name(const char* name) {
+    static const struct {
+        const char* name;
+        pntr_app_mouse_button button;
+    } buttons[] = {
+        {"left", PNTR_APP_MOUSE_BUTTON_LEFT},
+        {"right", PNTR_APP_MOUSE_BUTTON_RIGHT},
+        {"middle", PNTR_APP_MOUSE_BUTTON_MIDDLE},
+        {"x1", PNTR_APP_MOUSE_BUTTON_X1},
+        {"x2", PNTR_APP_MOUSE_BUTTON_X2},
+    };
+    for (size_t i = 0; name != NULL && i < sizeof(buttons) / sizeof(buttons[0]); i++) {
+        if (_pntr_app_name_equals(name, buttons[i].name)) {
+            return buttons[i].button;
+        }
+    }
+    return PNTR_APP_MOUSE_BUTTON_UNKNOWN;
+}
+
 PNTR_APP_API bool pntr_app_letterbox(int screenWidth, int screenHeight, int surfaceWidth, int surfaceHeight, float* outX, float* outY, float* outWidth, float* outHeight) {
     if (screenWidth <= 0 || screenHeight <= 0 || surfaceWidth <= 0 || surfaceHeight <= 0) {
         return false;
@@ -2302,9 +2513,9 @@ PNTR_APP_API void pntr_unload_audio_stream(pntr_audio_stream* stream) {
     #endif
 }
 
-PNTR_APP_API void pntr_app_manual_save_load_data(pntr_app* app, pntr_app_event* event, const char* fileName) {
+PNTR_APP_API bool pntr_app_manual_save_load_data(pntr_app* app, pntr_app_event* event, const char* fileName) {
     if (app == NULL || event == NULL || fileName == NULL) {
-        return;
+        return false;
     }
 
     if (event->type == PNTR_APP_EVENTTYPE_LOAD) {
@@ -2312,13 +2523,13 @@ PNTR_APP_API void pntr_app_manual_save_load_data(pntr_app* app, pntr_app_event* 
 
         void* data = pntr_load_file(fileName, &size);
         if (data == NULL) {
-            return;
+            return false;
         }
         size_t decoded_size = b64_decoded_size((const char*)data, (size_t)size);
         unsigned char* saveData = (unsigned char*)pntr_load_memory(decoded_size + (size_t)1);
         if (saveData == NULL) {
             pntr_unload_file((unsigned char*)data);
-            return;
+            return false;
         }
 
         // Clear out the data, including the trailing byte.
@@ -2339,15 +2550,17 @@ PNTR_APP_API void pntr_app_manual_save_load_data(pntr_app* app, pntr_app_event* 
         event->save = NULL;
         event->save_size = 0;
         pntr_unload_file((unsigned char*)data);
+        return true;
     }
-    else if (event->type == PNTR_APP_EVENTTYPE_SAVE) {
+
+    if (event->type == PNTR_APP_EVENTTYPE_SAVE) {
         // Load the memory
         size_t capacity = pntr_app_save_size(app);
         event->save_size = capacity;
         event->save = pntr_load_memory(event->save_size);
         if (event->save == NULL) {
             event->save_size = 0;
-            return;
+            return false;
         }
 
         // Clear it, so that any bytes the application doesn't write aren't uninitialized heap
@@ -2370,13 +2583,14 @@ PNTR_APP_API void pntr_app_manual_save_load_data(pntr_app* app, pntr_app_event* 
             pntr_unload_memory(event->save);
             event->save = NULL;
             event->save_size = 0;
-            return;
+            return false;
         }
 
         size_t result_size = b64_encode(encoded, (const unsigned char*)event->save, (size_t)event->save_size);
 
         // Save
-        if (!pntr_save_file(fileName, encoded, (unsigned int)result_size)) {
+        bool saved = pntr_save_file(fileName, encoded, (unsigned int)result_size);
+        if (!saved) {
             pntr_app_log(PNTR_APP_LOG_ERROR, "pntr_app: Failed to write the save file");
         }
 
@@ -2385,7 +2599,10 @@ PNTR_APP_API void pntr_app_manual_save_load_data(pntr_app* app, pntr_app_event* 
         pntr_unload_memory((void*)encoded);
         event->save = NULL;
         event->save_size = 0;
+        return saved;
     }
+
+    return false;
 }
 
 PNTR_APP_API void pntr_app_save_header_write(void* data, uint32_t length) {

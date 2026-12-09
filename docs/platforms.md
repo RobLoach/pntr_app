@@ -40,8 +40,8 @@ Must:
 - Allocate the backend's private state with `pntr_load_memory()`, zero it, and store it in
   `app->platform`. The core never touches that pointer; only `pntr_app_platform_close()` frees it.
 - Create the window or output device at whatever size the platform wants. `app->width` and
-  `app->height` are the *pixel buffer* size, not the window size; the SDL backend opens a window
-  at double that and scales.
+  `app->height` are the *pixel buffer* size, not the window size; the SDL, raylib and RGFW
+  backends open a resizable window at double that and scale.
 - Open any input devices, e.g. gamepads.
 - Seed the random number generator with something platform specific, via
   `pntr_app_random_set_seed(app, seed)`. The core has already seeded it with 0, which asks the
@@ -57,7 +57,7 @@ call `PNTR_APP_CLOSE_AUDIO` and `pntr_app_platform_close()` for you.)
 ### `bool pntr_app_platform_events(pntr_app* app)`
 
 Called once per frame, immediately after `pntr_app_pre_events()` and before `update()`
-(`include/pntr_app.h:1156-1157`).
+(`include/pntr_app.h:1158-1161`).
 
 Must drain the platform's input queue, translate each input into a `pntr_app_event` and hand it to
 `pntr_app_process_event()`. See [Pushing input](#pushing-input).
@@ -104,9 +104,19 @@ Called once per frame before `update()`. Two jobs:
 - Return whether it is time to run an update frame. Return `false` to skip `update()` and the
   render for this iteration.
 
-`app->fps` is the requested framerate, where 0 means "as fast as possible". The SDL backend
-returns `false` until a frame's worth of nanoseconds has passed; the CLI backend does its frame
-limiting inside `_events()` with `tb_peek_event()` and simply reports `1.0f / app->fps`.
+`app->fps` is the requested framerate, where 0 means "as fast as possible". On a pass that returns
+`false`, the core's loop skips `update()` and the render, calls `PNTR_APP_WAIT` if the backend
+defines it, and goes back round to `_events()`. Without that hook the loop busy-waits, so a backend
+that returns `false` should define it. How the backends pace themselves:
+
+- RGFW returns `false` until a frame has passed, and its `PNTR_APP_WAIT` sleeps in
+  `RGFW_waitForEvent()` until the next frame is due or an event comes in.
+- raylib always returns `true`; `SetTargetFPS()` paces the loop inside `EndDrawing()`.
+- The CLI backend does its frame limiting inside `_events()` with `tb_peek_event()` and simply
+  reports `1.0f / app->fps`.
+- SDL sets `SDL_HINT_MAIN_CALLBACK_RATE` to `app->fps`, so SDL sleeps between `SDL_AppIterate()`
+  calls. It still returns `false` until a frame is due, but keeps to a schedule and lets a call
+  come in up to a quarter of a frame early, so jitter in SDL's timing doesn't drop frames.
 
 Do not update the FPS counter here. The loop calls `pntr_app_update_fps()` itself.
 
@@ -168,6 +178,7 @@ falls back to the behaviour in the last column.
 | `PNTR_APP_PLAY_SOUND` | `void (pntr_sound* sound, bool loop)` | No-op |
 | `PNTR_APP_STOP_SOUND` | `void (pntr_sound* sound)` | No-op |
 | `PNTR_APP_SET_VOLUME` | `void (pntr_sound* sound, float volume)` | No-op |
+| `PNTR_APP_WAIT` | `void (pntr_app* app)` | The core's loop busy-waits until `_update_delta_time()` returns `true` |
 | `PNTR_APP_SOUND_PLAYING` | `bool (pntr_sound* sound)` | `pntr_sound_playing()` returns `false` |
 | `PNTR_APP_LOAD_AUDIO_STREAM` | `pntr_audio_stream* (int sampleRate, int channels)` | `pntr_load_audio_stream()` returns `NULL` |
 | `PNTR_APP_UPDATE_AUDIO_STREAM` | `bool (pntr_audio_stream* stream, const int16_t* samples, int frameCount)` | `pntr_update_audio_stream()` returns `false` |
@@ -246,19 +257,38 @@ check to catch it. Device ids need the same treatment: SDL joystick instance ids
 forever, so the SDL backend keeps its own slot table and translates with
 `pntr_app_sdl_gamepad_index()`.
 
+### Window keys
+
+Escape and F11 are not handled the same way everywhere yet:
+
+| Backend | Escape | F11 |
+| --- | --- | --- |
+| SDL | Quits the app; not forwarded | Toggles fullscreen at desktop resolution; not forwarded |
+| raylib | Quits the app (raylib's default exit key); still forwarded | Toggles borderless fullscreen at monitor resolution; not forwarded |
+| RGFW | Forwarded as `PNTR_APP_KEY_ESCAPE` | Toggles borderless fullscreen; not forwarded |
+| Web | Forwarded as `PNTR_APP_KEY_ESCAPE` | Toggles fullscreen on the canvas container; not forwarded |
+
 ### One `pntr_app_pre_events()` per frame
 
-`pntr_app_pre_events()` rolls the current input state into the "previous frame" state. Without it
-`pntr_app_key_pressed()`, `pntr_app_key_released()`, `pntr_app_gamepad_button_pressed()`,
-`pntr_app_mouse_button_pressed()` and the mouse wheel never reset, so a single press reads as held
-forever.
+`pntr_app_pre_events()` clears the per-frame input state. Without it `pntr_app_key_pressed()`,
+`pntr_app_key_released()`, `pntr_app_gamepad_button_pressed()`, `pntr_app_mouse_button_pressed()`
+and the mouse wheel never reset, so a single press reads as held forever.
 
-It must run exactly once per frame. If the backend uses the core's `main()` the core already
-handles it (`include/pntr_app.h:1156`). A backend with its own loop calls it itself:
+Presses and releases are recorded by `pntr_app_process_event()` as the events arrive, rather than
+by comparing this frame's state with the last one. So a key, mouse button or gamepad button that
+goes down and back up between two `update()` calls (a quick tap, or synthetic input) still reports
+both `*_pressed()` and `*_released()` for that update, while `*_down()` is already false. A
+`KEY_DOWN` for a key that is already down (a key repeat) doesn't report another press, and an up
+event for something that isn't down doesn't report a release.
+
+It must run exactly once per frame, and only after `update()` has seen the input. Loops that go
+round more often than they call `update()` skip it on those passes, or a press that lands on one
+of them is rolled over before `update()` ever sees it. If the backend uses the core's `main()` the
+core already handles it (`include/pntr_app.h:1159`). A backend with its own loop calls it itself:
 
 - libretro, at the top of `retro_run()` before `_events()` (`include/pntr_app_libretro.h:770`).
-- ESP32, at the top of `pntr_app_esp32_loop()` (`include/pntr_app_esp32.h:1185`).
-- SDL, at the **end** of `SDL_AppIterate()` (`include/pntr_app_sdl.h:286`). SDL3 delivers events
+- ESP32, at the top of `pntr_app_esp32_loop()` (`include/pntr_app_esp32.h:1188`), skipped when the last pass didn't update.
+- SDL, after `update()` in `SDL_AppIterate()` (`include/pntr_app_sdl.h:283`). SDL3 delivers events
   through `SDL_AppEvent()` *before* `SDL_AppIterate()` runs, so rolling the state over at the top
   of iterate would discard the presses `update()` has not seen yet. Any backend whose event
   delivery happens before its frame callback needs the same ordering.
@@ -283,8 +313,10 @@ fields zero expecting it to mean anything. Either way the core clamps the result
 
 Both styles are in use, chosen by whether the cursor is captured:
 
-- SDL checks `SDL_GetWindowRelativeMouseMode()` and reports deltas when captured, otherwise
-  unprojected absolute coordinates (`pntr_app_platform_fix_mouse_coordinates()`).
+- SDL enables `SDL_SetWindowRelativeMouseMode()` when `pntr_app_show_mouse(app, false)` hides
+  the cursor, then checks `SDL_GetWindowRelativeMouseMode()` and reports deltas scaled to screen
+  pixels when captured, otherwise unprojected absolute coordinates
+  (`pntr_app_platform_fix_mouse_coordinates()`).
 - raylib checks `IsCursorHidden()` and does the same (`pntr_app_raylib_fix_mouse_coordinates()`).
 - libretro reports absolute for `RETRO_DEVICE_POINTER` and relative for `RETRO_DEVICE_MOUSE`.
 - Web, CLI and ESP32 only ever report absolute positions.
@@ -316,7 +348,9 @@ pntr_app_unproject_mouse(app->screen->width, app->screen->height,
 bars top and bottom or left and right. `pntr_app_unproject_mouse()` converts a window position
 back onto the screen, clamping positions that land on a letterbox bar to the nearest edge. The
 SDL backend uses both (`pntr_app_platform_get_destination()` and
-`pntr_app_platform_fix_mouse_coordinates()`).
+`pntr_app_platform_fix_mouse_coordinates()`), as do raylib and RGFW. RGFW has no GPU renderer, so it
+scales the screen into a window-sized `RGFW_surface` with a nearest-neighbour blit, rebuilt when
+the window or the screen changes size.
 
 ## Backend skeleton
 

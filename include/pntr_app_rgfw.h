@@ -17,6 +17,12 @@
 typedef struct pntr_app_rgfw_platform {
     RGFW_window* window;
     RGFW_surface* surface;
+    pntr_color* pixels; // The window-sized buffer that the surface wraps.
+    int surfaceWidth;
+    int surfaceHeight;
+    int screenWidth;
+    int screenHeight;
+    bool swapRedBlue; // When the native format has red and blue the other way around from pntr.
     double timerLast;
 } pntr_app_rgfw_platform;
 
@@ -168,6 +174,31 @@ static pntr_app_mouse_button pntr_app_rgfw_mouse_button(u8 button) {
     }
 }
 
+/**
+ * Calculate where the screen sits in the window, keeping its aspect ratio.
+ */
+static bool pntr_app_rgfw_destination(pntr_app* app, float* destX, float* destY, float* destWidth, float* destHeight) {
+    pntr_app_rgfw_platform* platform = (pntr_app_rgfw_platform*)app->platform;
+    i32 windowWidth, windowHeight;
+    if (app->screen == NULL || !RGFW_window_getSize(platform->window, &windowWidth, &windowHeight)) {
+        return false;
+    }
+
+    return pntr_app_letterbox(app->screen->width, app->screen->height, windowWidth, windowHeight,
+        destX, destY, destWidth, destHeight);
+}
+
+static void pntr_app_rgfw_free_surface(pntr_app_rgfw_platform* platform) {
+    if (platform->surface != NULL) {
+        RGFW_surface_free(platform->surface);
+        platform->surface = NULL;
+    }
+    if (platform->pixels != NULL) {
+        pntr_unload_memory(platform->pixels);
+        platform->pixels = NULL;
+    }
+}
+
 bool pntr_app_platform_events(pntr_app* app) {
     if (app == NULL || app->platform == NULL) {
         return false;
@@ -192,6 +223,15 @@ bool pntr_app_platform_events(pntr_app* app) {
 
                 event.key = pntr_app_rgfw_key(rgfwEvent.key.value);
                 if (event.key == PNTR_APP_KEY_INVALID) {
+                    break;
+                }
+
+                // Toggle fullscreen. F11 is reserved for this, so isn't passed on to the app.
+                if (event.key == PNTR_APP_KEY_F11) {
+                    if (rgfwEvent.type == RGFW_keyReleased) {
+                        RGFW_window_setFullscreen(platform->window,
+                            RGFW_window_isFullscreen(platform->window) ? RGFW_fullscreenNone : RGFW_fullscreenBorderless);
+                    }
                     break;
                 }
 
@@ -233,10 +273,16 @@ bool pntr_app_platform_events(pntr_app* app) {
             }
 
             case RGFW_mouseMotion: {
-                // The window is the same size as the screen, so the position maps directly.
+                // Map the window position back onto the scaled screen.
+                float destX, destY, destWidth, destHeight;
+                if (!pntr_app_rgfw_destination(app, &destX, &destY, &destWidth, &destHeight)) {
+                    break;
+                }
                 event.type = PNTR_APP_EVENTTYPE_MOUSE_MOVE;
-                event.mouseX = rgfwEvent.mouse.x;
-                event.mouseY = rgfwEvent.mouse.y;
+                event.mouseX = (float)rgfwEvent.mouse.x;
+                event.mouseY = (float)rgfwEvent.mouse.y;
+                pntr_app_unproject_mouse(app->screen->width, app->screen->height,
+                    destX, destY, destWidth, destHeight, &event.mouseX, &event.mouseY);
                 event.mouseDeltaX = 0;
                 event.mouseDeltaY = 0;
                 pntr_app_process_event(app, &event);
@@ -272,12 +318,107 @@ bool pntr_app_platform_render(pntr_app* app) {
     pntr_app_rgfw_platform* platform = (pntr_app_rgfw_platform*)app->platform;
     pntr_image* screen = app->screen;
 
-    // The surface wraps the screen's pixels, and is rebuilt after pntr_app_set_size().
-    if (platform->surface == NULL) {
-        platform->surface = RGFW_window_createSurface(platform->window, (u8*)screen->data, screen->width, screen->height, RGFW_formatRGBA8);
-        if (platform->surface == NULL) {
+    i32 windowWidth, windowHeight;
+    if (!RGFW_window_getSize(platform->window, &windowWidth, &windowHeight) || windowWidth <= 0 || windowHeight <= 0) {
+        return true;
+    }
+
+    // Rebuild the window-sized surface whenever the window or the screen changes size.
+    if (platform->surface == NULL || platform->surfaceWidth != windowWidth || platform->surfaceHeight != windowHeight ||
+            platform->screenWidth != screen->width || platform->screenHeight != screen->height) {
+        pntr_app_rgfw_free_surface(platform);
+
+        size_t count = (size_t)windowWidth * (size_t)windowHeight;
+        platform->pixels = (pntr_color*)pntr_load_memory(count * sizeof(pntr_color));
+        if (platform->pixels == NULL) {
             return false;
         }
+
+        // Black letterbox bars, which are left alone from then on.
+        for (size_t i = 0; i < count; i++) {
+            platform->pixels[i] = PNTR_BLACK;
+        }
+
+        // Write pixels in the native format, so that RGFW's blit is a straight copy.
+        RGFW_format format = RGFW_nativeFormat();
+        #ifdef PNTR_PIXELFORMAT_ARGB
+            RGFW_format pntrFormat = RGFW_formatBGRA8;
+            RGFW_format swappedFormat = RGFW_formatRGBA8;
+        #else
+            RGFW_format pntrFormat = RGFW_formatRGBA8;
+            RGFW_format swappedFormat = RGFW_formatBGRA8;
+        #endif
+        if (format != swappedFormat) {
+            format = pntrFormat;
+        }
+        platform->swapRedBlue = format == swappedFormat;
+
+        platform->surface = RGFW_window_createSurface(platform->window, (u8*)platform->pixels, windowWidth, windowHeight, format);
+        if (platform->surface == NULL) {
+            pntr_app_rgfw_free_surface(platform);
+            return false;
+        }
+
+        platform->surfaceWidth = windowWidth;
+        platform->surfaceHeight = windowHeight;
+        platform->screenWidth = screen->width;
+        platform->screenHeight = screen->height;
+    }
+
+    // Find the letterboxed destination, in whole pixels.
+    float destXf, destYf, destWidthf, destHeightf;
+    if (!pntr_app_letterbox(screen->width, screen->height, windowWidth, windowHeight, &destXf, &destYf, &destWidthf, &destHeightf)) {
+        return false;
+    }
+    int destX = (int)destXf;
+    int destY = (int)destYf;
+    int destWidth = (int)(destWidthf + 0.5f);
+    int destHeight = (int)(destHeightf + 0.5f);
+    if (destWidth > windowWidth - destX) {
+        destWidth = windowWidth - destX;
+    }
+    if (destHeight > windowHeight - destY) {
+        destHeight = windowHeight - destY;
+    }
+    if (destWidth <= 0 || destHeight <= 0) {
+        return true;
+    }
+
+    // Nearest-neighbour scale, stepping through the source in 16.16 fixed point.
+    uint32_t stepX = ((uint32_t)screen->width << 16) / (uint32_t)destWidth;
+    uint32_t stepY = ((uint32_t)screen->height << 16) / (uint32_t)destHeight;
+    uint32_t sourceY = 0;
+    int lastRow = -1;
+    pntr_color* previous = NULL;
+    for (int y = 0; y < destHeight; y++, sourceY += stepY) {
+        pntr_color* dest = platform->pixels + (size_t)(destY + y) * (size_t)windowWidth + destX;
+        int row = (int)(sourceY >> 16);
+
+        // Rows that come from the same source row are a straight copy of the one above.
+        if (row == lastRow) {
+            memcpy(dest, previous, (size_t)destWidth * sizeof(pntr_color));
+            continue;
+        }
+
+        const pntr_color* source = (const pntr_color*)((const unsigned char*)screen->data + (size_t)row * (size_t)screen->pitch);
+        uint32_t sourceX = 0;
+        if (platform->swapRedBlue) {
+            for (int x = 0; x < destWidth; x++, sourceX += stepX) {
+                pntr_color color = source[sourceX >> 16];
+                dest[x].rgba.r = color.rgba.b;
+                dest[x].rgba.g = color.rgba.g;
+                dest[x].rgba.b = color.rgba.r;
+                dest[x].rgba.a = color.rgba.a;
+            }
+        }
+        else {
+            for (int x = 0; x < destWidth; x++, sourceX += stepX) {
+                dest[x] = source[sourceX >> 16];
+            }
+        }
+
+        lastRow = row;
+        previous = dest;
     }
 
     RGFW_window_blitSurface(platform->window, platform->surface);
@@ -305,15 +446,16 @@ bool pntr_app_platform_init(pntr_app* app) {
         return false;
     }
 
-    // The screen is blitted without scaling, so keep the window the same size as the screen.
-    platform->window = RGFW_createWindow(app->title != NULL ? app->title : "pntr_app", 0, 0, app->width, app->height,
-        RGFW_windowCenter | RGFW_windowNoResize | RGFW_windowAllowDND);
+    // Open the window at double the screen size. The screen is scaled to fit, so it can be resized.
+    platform->window = RGFW_createWindow(app->title != NULL ? app->title : "pntr_app", 0, 0, app->width * 2, app->height * 2,
+        RGFW_windowCenter | RGFW_windowAllowDND);
     if (platform->window == NULL) {
         RGFW_deinit();
         pntr_unload_memory(app->platform);
         app->platform = NULL;
         return false;
     }
+    RGFW_window_setMinSize(platform->window, 50, 50);
 
     // Timer
     platform->timerLast = pntr_app_rgfw_time();
@@ -330,9 +472,7 @@ void pntr_app_platform_close(pntr_app* app) {
     }
 
     pntr_app_rgfw_platform* platform = (pntr_app_rgfw_platform*)app->platform;
-    if (platform->surface != NULL) {
-        RGFW_surface_free(platform->surface);
-    }
+    pntr_app_rgfw_free_surface(platform);
     if (platform->window != NULL) {
         RGFW_window_close(platform->window);
     }
@@ -360,19 +500,47 @@ bool pntr_app_platform_update_delta_time(pntr_app* app) {
     return true;
 }
 
+#ifndef PNTR_APP_WAIT
+#define PNTR_APP_WAIT pntr_app_rgfw_wait
+/**
+ * Sleep until the next frame is due, or until an event comes in.
+ */
+void pntr_app_rgfw_wait(pntr_app* app) {
+    if (app == NULL || app->platform == NULL || app->fps <= 0) {
+        return;
+    }
+
+    pntr_app_rgfw_platform* platform = (pntr_app_rgfw_platform*)app->platform;
+    double remaining = platform->timerLast + 1.0 / (double)app->fps - pntr_app_rgfw_time();
+    if (remaining > 0.0) {
+        RGFW_waitForEvent((i32)(remaining * 1000.0));
+    }
+}
+#endif
+
 bool pntr_app_platform_set_size(pntr_app* app, int width, int height) {
     if (app == NULL || app->platform == NULL) {
         return false;
     }
 
     pntr_app_rgfw_platform* platform = (pntr_app_rgfw_platform*)app->platform;
-    RGFW_window_resize(platform->window, width, height);
+
+    // Keep the current window-to-screen scale. app->screen is still the old screen here. A
+    // fullscreen window stays as it is, and the new screen is letterboxed into it.
+    i32 windowWidth, windowHeight;
+    if (!RGFW_window_isFullscreen(platform->window) && app->screen != NULL && app->screen->width > 0 && app->screen->height > 0 &&
+            RGFW_window_getSize(platform->window, &windowWidth, &windowHeight)) {
+        float scaleX = (float)windowWidth / (float)app->screen->width;
+        float scaleY = (float)windowHeight / (float)app->screen->height;
+        float scale = scaleX < scaleY ? scaleX : scaleY;
+        if (scale < 1.0f) {
+            scale = 1.0f;
+        }
+        RGFW_window_resize(platform->window, (i32)((float)width * scale + 0.5f), (i32)((float)height * scale + 0.5f));
+    }
 
     // The surface is rebuilt against the new screen at the next render.
-    if (platform->surface != NULL) {
-        RGFW_surface_free(platform->surface);
-        platform->surface = NULL;
-    }
+    pntr_app_rgfw_free_surface(platform);
 
     return true;
 }

@@ -59,8 +59,19 @@
       canvas.emscripten {
         border: 0px none;
         background: black;
-        width: 100%;
+        /* Fit the viewport, keeping the aspect ratio set by pntr_app_web.h */
+        width: min(100%, calc(100vh * var(--pntr-app-aspect)));
+        height: auto;
+        max-width: 100%;
+        max-height: 100vh;
         image-rendering: pixelated;
+      }
+
+      #canvas-container:fullscreen {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: black;
       }
 
       .spinner {
@@ -162,13 +173,14 @@
         </div>
     </div>
 
-    <div class="emscripten_border">
+    <div class="emscripten_border" id="canvas-container">
       <canvas class="emscripten" id="canvas" oncontextmenu="event.preventDefault()" tabindex=-1></canvas>
     </div>
 
     <div class="controls">
         <button type="button" onclick="Module._pntr_app_emscripten_save_state(Module.pntr_app); return false;">Save</button>
         <button type="button" onclick="Module._pntr_app_emscripten_load_state(Module.pntr_app); return false;">Load</button>
+        <button type="button" onclick="document.querySelector('#canvas-container').requestFullscreen(); return false;">Fullscreen</button>
     </div>
 
     <!--

@@ -271,6 +271,8 @@ EM_JS(void, pntr_app_web_unload_audio_stream, (pntr_audio_stream* stream), {
 EM_JS(bool, pntr_app_platform_set_size, (pntr_app* app, int width, int height), {
     Module.canvas.width = width;
     Module.canvas.height = height;
+    // Lets the shell's CSS scale the canvas to fit the viewport while keeping the aspect ratio.
+    Module.canvas.style.setProperty('--pntr-app-aspect', width / height);
     Module.ctx = Module.canvas.getContext('2d');
     Module.screen = Module.ctx.getImageData(0, 0, width, height);
     specialHTMLTargets["!canvas"] = Module.canvas;
@@ -531,6 +533,19 @@ pntr_app_key pntr_app_emscripten_key_from_event(const struct EmscriptenKeyboardE
     return PNTR_APP_KEY_INVALID;
 }
 
+/**
+ * Toggles fullscreen on the canvas' parent element, so the canvas can be letterboxed by the
+ * shell's CSS while its own box still matches the drawn image for mouse mapping.
+ */
+EM_JS(void, pntr_app_emscripten_toggle_fullscreen, (void), {
+    if (document.fullscreenElement) {
+        document.exitFullscreen();
+    }
+    else {
+        (Module.canvas.parentElement || Module.canvas).requestFullscreen();
+    }
+})
+
 EM_BOOL pntr_app_emscripten_key(int eventType, const struct EmscriptenKeyboardEvent *keyEvent, void *userData) {
     pntr_app* app = (pntr_app*)userData;
 
@@ -550,6 +565,14 @@ EM_BOOL pntr_app_emscripten_key(int eventType, const struct EmscriptenKeyboardEv
     if (event.key <= 0) {
         // Ignore the event
         return EM_FALSE;
+    }
+
+    // F11 toggles fullscreen, like the SDL and raylib platforms, so it isn't passed to the app.
+    if (event.key == PNTR_APP_KEY_F11) {
+        if (eventType == EMSCRIPTEN_EVENT_KEYDOWN && !keyEvent->repeat) {
+            pntr_app_emscripten_toggle_fullscreen();
+        }
+        return EM_TRUE;
     }
 
     // Invoke the event
@@ -626,6 +649,17 @@ EM_BOOL pntr_app_emscripten_mouse(int eventType, const struct EmscriptenMouseEve
             int clientWidth = pntr_app_platform_get_client_width(app);
             int clientHeight = pntr_app_platform_get_client_height(app);
             if (clientWidth <= 0 || clientHeight <= 0) {
+                break;
+            }
+
+            // While the pointer is locked, the position doesn't change, so report the movement instead.
+            EmscriptenPointerlockChangeEvent pointerlock;
+            if (emscripten_get_pointerlock_status(&pointerlock) == EMSCRIPTEN_RESULT_SUCCESS && pointerlock.isActive) {
+                event.mouseDeltaX = (float)mouseEvent->movementX / (float)clientWidth * (float)app->width;
+                event.mouseDeltaY = (float)mouseEvent->movementY / (float)clientHeight * (float)app->height;
+                if (event.mouseDeltaX != 0 || event.mouseDeltaY != 0) {
+                    pntr_app_process_event(app, &event);
+                }
                 break;
             }
 
