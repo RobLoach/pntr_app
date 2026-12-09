@@ -43,8 +43,14 @@ static int loadedValue = 0;
 // Only the main script's results are checked, as the other scripts test the replies.
 static bool checkResults = false;
 
+// The frame update() stops the application on, set by the stopat command, or -1 for never.
+static int stopAt = -1;
+
 static bool Update(pntr_app* app, pntr_image* screen) {
     frames++;
+    if (stopAt >= 0 && frames >= stopAt) {
+        return false;
+    }
     lastDeltaTime = pntr_app_delta_time(app);
 
     // Record the characters typed, uppercase while shift is held.
@@ -147,10 +153,21 @@ static TCL_Result get_typed(TCL* tcl, int argc, const char* argv[], void* userda
     return TCL_SetResult(tcl, typed);
 }
 
+/**
+ * stopat frames: has update() stop the application after that many more frames.
+ */
+static TCL_Result stop_at(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    (void)argc;
+    (void)userdata;
+    stopAt = frames + atoi(argv[1]);
+    return TCL_SetResult(tcl, "");
+}
+
 static bool Init(pntr_app* app) {
     pntr_tcl* tcl = pntr_app_tcl(app);
     ASSERT(tcl != NULL);
     ASSERT(TCL_CreateCommand(tcl->tcl, "typed", get_typed, NULL, NULL) == TCL_OK);
+    ASSERT(TCL_CreateCommand(tcl->tcl, "stopat", stop_at, NULL, NULL) == TCL_OK);
     return true;
 }
 
@@ -162,6 +179,14 @@ static void assert_image_size(const char* fileName, int width, int height) {
 }
 
 static void Close(pntr_app* app) {
+    // Stopping partway through an input releases it.
+    if (stopAt >= 0) {
+        ASSERT(!pntr_app_key_down(app, PNTR_APP_KEY_A));
+        ASSERT(!pntr_app_mouse_button_down(app, PNTR_APP_MOUSE_BUTTON_LEFT));
+        ASSERT(!pntr_app_gamepad_button_down(app, 0, PNTR_APP_GAMEPAD_BUTTON_A));
+        fprintf(stderr, "pntr_app_tcl_test: Inputs released.\n");
+    }
+
     if (!checkResults) {
         return;
     }
