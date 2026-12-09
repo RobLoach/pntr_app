@@ -13,7 +13,7 @@ Build [pntr](https://github.com/robloach/pntr) applications with the same code f
     - Command Line Interfaces with [termbox2](https://github.com/termbox/termbox2)
     - [ESP32](https://www.espressif.com/en/products/socs/esp32) microcontrollers with an SPI display
 - Software rendering with [pntr](https://github.com/robloach/pntr)
-- Audio (*.wav* or *.ogg*)
+- Audio (*.wav* or *.ogg*), and raw sample streams for emulators
 - Input with Mouse, Keyboard, or Gamepads
 
 ## Example
@@ -134,6 +134,11 @@ void pntr_stop_sound(pntr_sound* sound);
 void pntr_set_volume(pntr_sound* sound, float volume);
 bool pntr_sound_playing(pntr_sound* sound);
 pntr_app_sound_type pntr_app_get_file_sound_type(const char* fileName);
+
+// Audio Streams
+pntr_audio_stream* pntr_load_audio_stream(int sampleRate, int channels);
+bool pntr_update_audio_stream(pntr_audio_stream* stream, const int16_t* samples, int frameCount);
+void pntr_unload_audio_stream(pntr_audio_stream* stream);
 ```
 
 ## Build

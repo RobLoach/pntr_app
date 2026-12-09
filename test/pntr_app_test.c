@@ -753,6 +753,35 @@ bool Init(pntr_app* app) {
         #endif
     }
 
+    // pntr_load_audio_stream(), pntr_update_audio_stream(), pntr_unload_audio_stream()
+    {
+        // Invalid sample rates and channel counts are refused on every platform.
+        ASSERT(pntr_load_audio_stream(0, 2) == NULL);
+        ASSERT(pntr_load_audio_stream(-44100, 2) == NULL);
+        ASSERT(pntr_load_audio_stream(44100, 0) == NULL);
+        ASSERT(pntr_load_audio_stream(44100, 3) == NULL);
+
+        // A stream only loads where the platform reports supporting them.
+        pntr_audio_stream* stream = pntr_load_audio_stream(44100, 2);
+        ASSERT((stream != NULL) == pntr_app_has_feature(app, PNTR_APP_FEATURE_AUDIO_STREAM));
+        #ifndef PNTR_APP_LOAD_AUDIO_STREAM
+            ASSERT(stream == NULL);
+            ASSERT(!pntr_app_has_feature(app, PNTR_APP_FEATURE_AUDIO_STREAM));
+        #endif
+
+        // Every audio stream function tolerates a NULL stream, and NULL or empty samples.
+        int16_t samples[8] = {0, 0, 1000, -1000, 2000, -2000, 0, 0};
+        ASSERT(!pntr_update_audio_stream(NULL, samples, 4));
+        ASSERT(!pntr_update_audio_stream(stream, NULL, 4));
+        ASSERT(!pntr_update_audio_stream(stream, samples, 0));
+        ASSERT(!pntr_update_audio_stream(stream, samples, -1));
+        if (stream != NULL) {
+            ASSERT(pntr_update_audio_stream(stream, samples, 4));
+        }
+        pntr_unload_audio_stream(stream);
+        pntr_unload_audio_stream(NULL);
+    }
+
     // pntr_app_key_from_name()
     {
         ASSERT(pntr_app_key_from_name("a") == PNTR_APP_KEY_A);
