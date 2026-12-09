@@ -27,7 +27,11 @@ endif()
 list(APPEND CMAKE_CTEST_ARGUMENTS "--output-on-failure")
 add_test(NAME pntr_app_test COMMAND pntr_app_test)
 
-# TCL
+# TCL, last, as it's skipped without PNTR_APP_BUILD_TEST_TCL to save downloading pntr_tcl.
+if (NOT PNTR_APP_BUILD_TEST_TCL)
+    return()
+endif()
+
 find_package(pntr_tcl)
 add_executable(pntr_app_tcl_test
     pntr_app_tcl_test.c
@@ -73,7 +77,7 @@ add_test(NAME pntr_app_tcl_test_errors
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
 )
 set_tests_properties(pntr_app_tcl_test_errors PROPERTIES PASS_REGULAR_EXPRESSION
-    "^still false after 3 frames\nstill failing after 3 frames: pixel 0 0 is #e62937ff, not white\ninvalid command name \"nothing\"\ncount can't be negative\nunknown key \"bogus\"\nunknown mouse button \"bogus\", use left, right, middle, x1 or x2\ngamepad index must be from 0 to 3\nwrong # args: should be \"gamepaddown button \\?index\\?\"\ncan't hold \"nothing\", use key, mouse or gamepad\nuse on or off, not \"maybe\"\ncouldn't open \"pntr_app_tcl_test_missing.sav\"\nthere's no key for \"\t\"\nwrong # args: should be \"arc x y radius start end color \\?thickness\\?\"\n[^\n]*pntr_app_tcl_test_recursive.tcl:2: too many nested evaluations \\(infinite loop\\?\\)\nfps must be positive\n60\nseconds can be at most 1000000 frames\n\na1;\n12\n$"
+    "^still false after 3 frames\nstill failing after 3 frames: pixel 0 0 is #e62937ff, not white\ninvalid command name \"nothing\"\ncount can't be negative\nunknown key \"bogus\"\nunknown key \"a\\+b\\+c\\+d\\+e\\+f\\+g\\+h\\+i\"\nunknown mouse button \"bogus\", use left, right, middle, x1 or x2\ngamepad index must be from 0 to 3\nwrong # args: should be \"gamepaddown button \\?index\\?\"\ncan't hold \"nothing\", use key, mouse or gamepad\nuse on or off, not \"maybe\"\ncouldn't open \"pntr_app_tcl_test_missing.sav\"\nthere's no key for \"\t\"\nwrong # args: should be \"arc x y radius start end color \\?thickness\\?\"\n[^\n]*pntr_app_tcl_test_recursive.tcl:2: too many nested evaluations \\(infinite loop\\?\\)\nfps must be positive\n60\nseconds can be at most 1000000 frames\n\na1;\n12\n$"
 )
 
 # exit can't be caught, so nothing runs after it, and its code is the exit code.
@@ -100,4 +104,11 @@ if(UNIX)
         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
     )
     set_tests_properties(pntr_app_tcl_test_stdin PROPERTIES PASS_REGULAR_EXPRESSION "^2\n\n4\nerror: stdin:6: invalid command name \"bogus\"\n4\n$")
+
+    # Each reply is one line, with newlines and backslashes escaped, and puts goes to stderr.
+    add_test(NAME pntr_app_tcl_test_stdin_replies
+        COMMAND sh -c "printf 'puts hello\\nset x \"a\\\\nb\\\\\\\\c\"\\nerror \"bad\\\\nthing\"\\n' | $<TARGET_FILE:pntr_app_tcl_test> 2>/dev/null"
+        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+    )
+    set_tests_properties(pntr_app_tcl_test_stdin_replies PROPERTIES PASS_REGULAR_EXPRESSION "^\na\\\\nb\\\\\\\\c\nerror: stdin:3: bad\\\\nthing\n$")
 endif()

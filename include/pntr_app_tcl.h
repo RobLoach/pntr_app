@@ -5,7 +5,7 @@
  * [pntr_tcl](https://github.com/RobLoach/pntr_tcl), with the screen as its image. So along with Tcl's
  * set, proc, foreach, format and the rest, it has pntr_tcl's commands to draw on, check and save
  * the screen, like `assert pixel`, `assert image` and `screenshot`. The application's own logs go
- * to stderr, and `puts` goes to stdout.
+ * to stderr, and `puts` goes to stdout, or to stderr when the commands come from stdin.
  *
  * Nothing advances on its own: update() only runs when a command asks for frames, so the same
  * script always produces the same pixels.
@@ -19,8 +19,10 @@
  *
  * A script file stops at the first error, unless it's caught with catch. From stdin, each command
  * runs as soon as it's complete, so another program can drive the application: each replies with
- * a line, which is its result, or "error: stdin:3: ..." without stopping. Either way, the exit code
- * is 1 if anything failed. The application's commands are:
+ * exactly one line, which is its result, or "error: stdin:3: ..." without stopping. Backslashes
+ * and newlines in a reply are escaped as \\ and \n, and puts goes to stderr, so every line on
+ * stdout is a reply. Either way, the exit code is 1 if anything failed. The application's
+ * commands are:
  *
  * Frames
  *     frame ?count?                      Run update() count times, 1 by default, and return how many frames have run.
@@ -367,13 +369,18 @@ typedef enum _pntr_app_tcl_keys {
  * Presses or releases a key combination like "shift+down". Modifiers are pressed first, and
  * released last.
  *
- * @return False if any of the keys are unknown, in which case nothing is pushed.
+ * @return False if any of the keys are unknown, or there are more than 8, in which case nothing is pushed.
  */
 static bool _pntr_app_tcl_push_keys(pntr_app* app, const char* combo, bool down, _pntr_app_tcl_keys which) {
     pntr_app_key keys[8];
     int count = 0;
     const char* start = combo;
-    while (start != NULL && *start != '\0' && count < 8) {
+    while (start != NULL && *start != '\0') {
+        // More keys than can be held at once fails, rather than leaving some out.
+        if (count == (int)(sizeof(keys) / sizeof(keys[0]))) {
+            return false;
+        }
+
         // Split on +, except for a lone "+".
         const char* plus = strchr(start + 1, '+');
         size_t length = (plus != NULL) ? (size_t)(plus - start) : strlen(start);
@@ -563,9 +570,11 @@ static TCL_Result _pntr_app_tcl_size(TCL* tcl, int argc, const char* argv[], voi
         return TCL_ERROR;
     }
 
-    // Like pntr_tcl's size, the canvas is resized in place, then the application is told.
+    // Not pntr_app_set_size(), which scales the screen's pixels. Like pntr_tcl's size, this keeps
+    // them at the top left, resizing the canvas in place, so the image the script draws on stays
+    // valid. The platform is still asked first, as pntr_app_set_size() does.
     if (argc > 1) {
-        if (!pntr_image_resize_canvas(app->screen, width, height, 0, 0, fill)) {
+        if (!pntr_app_platform_set_size(app, width, height) || !pntr_image_resize_canvas(app->screen, width, height, 0, 0, fill)) {
             return TCL_Error(tcl, "couldn't resize to %dx%d", width, height);
         }
         app->width = app->screen->width;
@@ -1052,9 +1061,35 @@ void pntr_app_platform_close(pntr_app* app) {
 }
 
 /**
+ * Writes puts to stderr, so that stdout only has the replies.
+ */
+static void _pntr_app_tcl_puts_stderr(TCL* tcl, const char* text, size_t length, void* userdata) {
+    (void)tcl;
+    (void)userdata;
+    fwrite(text, 1, length, stderr);
+}
+
+/**
+ * Writes a reply on its own line, with backslashes, newlines and carriage returns escaped, so
+ * that a reply is always one line.
+ */
+static void _pntr_app_tcl_reply(const char* text) {
+    for (const char* c = text; *c != '\0'; c++) {
+        switch (*c) {
+            case '\\': fputs("\\\\", stdout); break;
+            case '\n': fputs("\\n", stdout); break;
+            case '\r': fputs("\\r", stdout); break;
+            default: putchar(*c); break;
+        }
+    }
+    putchar('\n');
+}
+
+/**
  * Runs the commands from stdin, each once it's complete, so that another program can drive the
- * application. Each command replies with a line on stdout: its result, which can be empty, or
- * "error: stdin:3: ..." when it fails, which doesn't stop the commands after it.
+ * application. Each command replies with one line on stdout: its result, which can be empty, or
+ * "error: stdin:3: ..." when it fails, which doesn't stop the commands after it. puts goes to
+ * stderr, so that it can't be mistaken for a reply.
  *
  * @return False if any command failed.
  */
@@ -1068,6 +1103,7 @@ static bool _pntr_app_tcl_run_stdin(TCL* tcl, pntr_app_tcl_platform* platform) {
         return false;
     }
     command[0] = '\0';
+    TCL_SetOutput(tcl, _pntr_app_tcl_puts_stderr, NULL);
     int lines = 0;
     int start = 1;
     while (!platform->stopped && fgets(line, sizeof(line), stdin) != NULL) {
@@ -1089,12 +1125,13 @@ static bool _pntr_app_tcl_run_stdin(TCL* tcl, pntr_app_tcl_platform* platform) {
         }
 
         if (TCL_Eval(tcl, command) == TCL_OK) {
-            printf("%s\n", TCL_GetResult(tcl));
+            _pntr_app_tcl_reply(TCL_GetResult(tcl));
         }
         else if (!platform->stopped) {
             succeeded = false;
             int errorLine = TCL_GetErrorLine(tcl);
-            printf("error: stdin:%d: %s\n", start + ((errorLine > 0) ? errorLine - 1 : 0), TCL_GetResult(tcl));
+            printf("error: stdin:%d: ", start + ((errorLine > 0) ? errorLine - 1 : 0));
+            _pntr_app_tcl_reply(TCL_GetResult(tcl));
         }
         fflush(stdout);
         length = 0;
