@@ -369,13 +369,18 @@ typedef enum _pntr_app_tcl_keys {
  * Presses or releases a key combination like "shift+down". Modifiers are pressed first, and
  * released last.
  *
- * @return False if any of the keys are unknown, in which case nothing is pushed.
+ * @return False if any of the keys are unknown, or there are more than 8, in which case nothing is pushed.
  */
 static bool _pntr_app_tcl_push_keys(pntr_app* app, const char* combo, bool down, _pntr_app_tcl_keys which) {
     pntr_app_key keys[8];
     int count = 0;
     const char* start = combo;
-    while (start != NULL && *start != '\0' && count < 8) {
+    while (start != NULL && *start != '\0') {
+        // More keys than can be held at once fails, rather than leaving some out.
+        if (count == (int)(sizeof(keys) / sizeof(keys[0]))) {
+            return false;
+        }
+
         // Split on +, except for a lone "+".
         const char* plus = strchr(start + 1, '+');
         size_t length = (plus != NULL) ? (size_t)(plus - start) : strlen(start);
