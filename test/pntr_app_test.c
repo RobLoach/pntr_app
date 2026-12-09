@@ -753,6 +753,50 @@ bool Init(pntr_app* app) {
         #endif
     }
 
+    // pntr_app_key_from_name()
+    {
+        ASSERT(pntr_app_key_from_name("a") == PNTR_APP_KEY_A);
+        ASSERT(pntr_app_key_from_name("A") == PNTR_APP_KEY_A);
+        ASSERT(pntr_app_key_from_name("5") == PNTR_APP_KEY_5);
+        ASSERT(pntr_app_key_from_name("/") == PNTR_APP_KEY_SLASH);
+        ASSERT(pntr_app_key_from_name(" ") == PNTR_APP_KEY_SPACE);
+        ASSERT(pntr_app_key_from_name("space") == PNTR_APP_KEY_SPACE);
+        ASSERT(pntr_app_key_from_name("SPACE") == PNTR_APP_KEY_SPACE);
+        ASSERT(pntr_app_key_from_name("Esc") == PNTR_APP_KEY_ESCAPE);
+        ASSERT(pntr_app_key_from_name("rshift") == PNTR_APP_KEY_RIGHT_SHIFT);
+        ASSERT(pntr_app_key_from_name("f1") == PNTR_APP_KEY_F1);
+        ASSERT(pntr_app_key_from_name("F12") == PNTR_APP_KEY_F12);
+        ASSERT(pntr_app_key_from_name("f25") == PNTR_APP_KEY_F25);
+        ASSERT(pntr_app_key_from_name("f") == PNTR_APP_KEY_F);
+        ASSERT(pntr_app_key_from_name("f0") == PNTR_APP_KEY_INVALID);
+        ASSERT(pntr_app_key_from_name("f26") == PNTR_APP_KEY_INVALID);
+        ASSERT(pntr_app_key_from_name("f1x") == PNTR_APP_KEY_INVALID);
+        ASSERT(pntr_app_key_from_name("f123") == PNTR_APP_KEY_INVALID);
+        ASSERT(pntr_app_key_from_name("!") == PNTR_APP_KEY_INVALID);
+        ASSERT(pntr_app_key_from_name("bogus") == PNTR_APP_KEY_INVALID);
+        ASSERT(pntr_app_key_from_name("") == PNTR_APP_KEY_INVALID);
+        ASSERT(pntr_app_key_from_name(NULL) == PNTR_APP_KEY_INVALID);
+    }
+
+    // pntr_app_gamepad_button_from_name()
+    {
+        ASSERT(pntr_app_gamepad_button_from_name("a") == PNTR_APP_GAMEPAD_BUTTON_A);
+        ASSERT(pntr_app_gamepad_button_from_name("Start") == PNTR_APP_GAMEPAD_BUTTON_START);
+        ASSERT(pntr_app_gamepad_button_from_name("LB") == PNTR_APP_GAMEPAD_BUTTON_LEFT_SHOULDER);
+        ASSERT(pntr_app_gamepad_button_from_name("r3") == PNTR_APP_GAMEPAD_BUTTON_RIGHT_THUMB);
+        ASSERT(pntr_app_gamepad_button_from_name("bogus") == PNTR_APP_GAMEPAD_BUTTON_UNKNOWN);
+        ASSERT(pntr_app_gamepad_button_from_name(NULL) == PNTR_APP_GAMEPAD_BUTTON_UNKNOWN);
+    }
+
+    // pntr_app_mouse_button_from_name()
+    {
+        ASSERT(pntr_app_mouse_button_from_name("left") == PNTR_APP_MOUSE_BUTTON_LEFT);
+        ASSERT(pntr_app_mouse_button_from_name("Right") == PNTR_APP_MOUSE_BUTTON_RIGHT);
+        ASSERT(pntr_app_mouse_button_from_name("x2") == PNTR_APP_MOUSE_BUTTON_X2);
+        ASSERT(pntr_app_mouse_button_from_name("bogus") == PNTR_APP_MOUSE_BUTTON_UNKNOWN);
+        ASSERT(pntr_app_mouse_button_from_name(NULL) == PNTR_APP_MOUSE_BUTTON_UNKNOWN);
+    }
+
     // pntr_app_manual_save_load_data()
     {
         const char* saveFileName = "pntr_app_test.save";
@@ -764,7 +808,7 @@ bool Init(pntr_app* app) {
         saveCount = 0;
         loadCount = 0;
         e.type = PNTR_APP_EVENTTYPE_SAVE;
-        pntr_app_manual_save_load_data(app, &e, saveFileName);
+        ASSERT(pntr_app_manual_save_load_data(app, &e, saveFileName));
         ASSERT(saveCount == 1);
         ASSERT(saveSize == (size_t)PNTR_APP_SAVE_SIZE);
 
@@ -772,7 +816,7 @@ bool Init(pntr_app* app) {
         e.type = PNTR_APP_EVENTTYPE_LOAD;
         e.save = NULL;
         e.save_size = 0;
-        pntr_app_manual_save_load_data(app, &e, saveFileName);
+        ASSERT(pntr_app_manual_save_load_data(app, &e, saveFileName));
         ASSERT(loadCount == 1);
         ASSERT(loadSize == (size_t)PNTR_APP_SAVE_SIZE);
         ASSERT(loadMismatches == 0);
@@ -783,8 +827,15 @@ bool Init(pntr_app* app) {
 
         // Loading a file that isn't there leaves the callback alone.
         ASSERT(remove(saveFileName) == 0);
-        pntr_app_manual_save_load_data(app, &e, saveFileName);
+        ASSERT(!pntr_app_manual_save_load_data(app, &e, saveFileName));
         ASSERT(loadCount == 1);
+
+        // Saving somewhere that can't be written reports the failure.
+        e.type = PNTR_APP_EVENTTYPE_SAVE;
+        ASSERT(!pntr_app_manual_save_load_data(app, &e, "pntr_app_test_missing_folder/pntr_app_test.save"));
+        ASSERT(saveCount == 2);
+        ASSERT(!pntr_app_manual_save_load_data(NULL, &e, saveFileName));
+        ASSERT(!pntr_app_manual_save_load_data(app, &e, NULL));
 
         // pntr_app_set_save_size(): a bigger buffer, of which only part is written.
         ASSERT(pntr_app_save_size(NULL) == (size_t)PNTR_APP_SAVE_SIZE);
@@ -795,7 +846,7 @@ bool Init(pntr_app* app) {
         saveWritten = 123;
         e.type = PNTR_APP_EVENTTYPE_SAVE;
         pntr_app_manual_save_load_data(app, &e, saveFileName);
-        ASSERT(saveCount == 2);
+        ASSERT(saveCount == 3);
         ASSERT(saveSize == 10000);
 
         // Only the bytes that were written come back.

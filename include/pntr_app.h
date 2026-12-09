@@ -800,6 +800,37 @@ PNTR_APP_API bool pntr_app_has_feature(pntr_app* app, pntr_app_feature feature);
 PNTR_APP_API struct pntr_tcl* pntr_app_tcl(pntr_app* app);
 
 /**
+ * Find the key with the given name, ignoring case.
+ *
+ * A single character is its own key, like "a", "5" or "/". Other keys have names like "space",
+ * "enter", "esc", "left", "pageup", "f1" to "f25", "shift", "ctrl", "alt", "super", and "rshift",
+ * "rctrl", "ralt" and "rsuper" for the ones on the right.
+ *
+ * @param name The name of the key.
+ *
+ * @return The key, or PNTR_APP_KEY_INVALID if there's no key with that name.
+ */
+PNTR_APP_API pntr_app_key pntr_app_key_from_name(const char* name);
+
+/**
+ * Find the gamepad button with the given name, ignoring case.
+ *
+ * @param name One of up, right, down, left, a, b, x, y, lb, lt, rb, rt, select, menu, start, l3 or r3.
+ *
+ * @return The button, or PNTR_APP_GAMEPAD_BUTTON_UNKNOWN if there's no button with that name.
+ */
+PNTR_APP_API pntr_app_gamepad_button pntr_app_gamepad_button_from_name(const char* name);
+
+/**
+ * Find the mouse button with the given name, ignoring case.
+ *
+ * @param name One of left, right, middle, x1 or x2.
+ *
+ * @return The button, or PNTR_APP_MOUSE_BUTTON_UNKNOWN if there's no button with that name.
+ */
+PNTR_APP_API pntr_app_mouse_button pntr_app_mouse_button_from_name(const char* name);
+
+/**
  * Work out where a screen should be drawn inside a surface, keeping its aspect ratio.
  *
  * The screen is scaled up as far as it will go and centered, which leaves equal bars on either
@@ -931,9 +962,11 @@ PNTR_APP_API void pntr_app_update_fps(pntr_app* app);
 /**
  * Manually save/load the data.
  *
+ * @return True when the file was written or read, false otherwise.
+ *
  * @internal
  */
-PNTR_APP_API void pntr_app_manual_save_load_data(pntr_app* app, pntr_app_event* event, const char* fileName);
+PNTR_APP_API bool pntr_app_manual_save_load_data(pntr_app* app, pntr_app_event* event, const char* fileName);
 
 /**
  * The size of the header written by pntr_app_save_header_write(): the "PNTR" magic, then the
@@ -2105,6 +2138,145 @@ PNTR_APP_API bool pntr_app_has_feature(pntr_app* app, pntr_app_feature feature) 
     }
 }
 
+/**
+ * Whether two names are the same, ignoring the case of ASCII letters.
+ */
+static bool _pntr_app_name_equals(const char* a, const char* b) {
+    for (;; a++, b++) {
+        char x = (*a >= 'A' && *a <= 'Z') ? (char)(*a - 'A' + 'a') : *a;
+        char y = (*b >= 'A' && *b <= 'Z') ? (char)(*b - 'A' + 'a') : *b;
+        if (x != y) {
+            return false;
+        }
+        if (x == '\0') {
+            return true;
+        }
+    }
+}
+
+PNTR_APP_API pntr_app_key pntr_app_key_from_name(const char* name) {
+    if (name == NULL || name[0] == '\0') {
+        return PNTR_APP_KEY_INVALID;
+    }
+
+    // A single character: letters, digits and punctuation map to their own key.
+    if (name[1] == '\0') {
+        char c = (name[0] >= 'a' && name[0] <= 'z') ? (char)(name[0] - 'a' + 'A') : name[0];
+        switch (c) {
+            case ' ': case '\'': case ',': case '-': case '.': case '/': case ';': case '=':
+            case '[': case '\\': case ']': case '`':
+                return (pntr_app_key)c;
+            default:
+                if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) {
+                    return (pntr_app_key)c;
+                }
+                return PNTR_APP_KEY_INVALID;
+        }
+    }
+
+    // Function keys, f1 to f25, with nothing after the number.
+    if ((name[0] == 'f' || name[0] == 'F') && name[1] >= '1' && name[1] <= '9') {
+        int number = name[1] - '0';
+        if (name[2] >= '0' && name[2] <= '9') {
+            number = number * 10 + (name[2] - '0');
+            name++;
+        }
+        if (name[2] == '\0' && number <= 25) {
+            return (pntr_app_key)(PNTR_APP_KEY_F1 + number - 1);
+        }
+        return PNTR_APP_KEY_INVALID;
+    }
+
+    static const struct {
+        const char* name;
+        pntr_app_key key;
+    } keys[] = {
+        {"space", PNTR_APP_KEY_SPACE},
+        {"escape", PNTR_APP_KEY_ESCAPE},
+        {"esc", PNTR_APP_KEY_ESCAPE},
+        {"enter", PNTR_APP_KEY_ENTER},
+        {"return", PNTR_APP_KEY_ENTER},
+        {"tab", PNTR_APP_KEY_TAB},
+        {"backspace", PNTR_APP_KEY_BACKSPACE},
+        {"insert", PNTR_APP_KEY_INSERT},
+        {"delete", PNTR_APP_KEY_DELETE},
+        {"right", PNTR_APP_KEY_RIGHT},
+        {"left", PNTR_APP_KEY_LEFT},
+        {"down", PNTR_APP_KEY_DOWN},
+        {"up", PNTR_APP_KEY_UP},
+        {"pageup", PNTR_APP_KEY_PAGE_UP},
+        {"pagedown", PNTR_APP_KEY_PAGE_DOWN},
+        {"home", PNTR_APP_KEY_HOME},
+        {"end", PNTR_APP_KEY_END},
+        {"shift", PNTR_APP_KEY_LEFT_SHIFT},
+        {"ctrl", PNTR_APP_KEY_LEFT_CONTROL},
+        {"control", PNTR_APP_KEY_LEFT_CONTROL},
+        {"alt", PNTR_APP_KEY_LEFT_ALT},
+        {"super", PNTR_APP_KEY_LEFT_SUPER},
+        {"rshift", PNTR_APP_KEY_RIGHT_SHIFT},
+        {"rctrl", PNTR_APP_KEY_RIGHT_CONTROL},
+        {"ralt", PNTR_APP_KEY_RIGHT_ALT},
+        {"rsuper", PNTR_APP_KEY_RIGHT_SUPER},
+        {"menu", PNTR_APP_KEY_MENU},
+    };
+    for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
+        if (_pntr_app_name_equals(name, keys[i].name)) {
+            return keys[i].key;
+        }
+    }
+    return PNTR_APP_KEY_INVALID;
+}
+
+PNTR_APP_API pntr_app_gamepad_button pntr_app_gamepad_button_from_name(const char* name) {
+    static const struct {
+        const char* name;
+        pntr_app_gamepad_button button;
+    } buttons[] = {
+        {"up", PNTR_APP_GAMEPAD_BUTTON_UP},
+        {"right", PNTR_APP_GAMEPAD_BUTTON_RIGHT},
+        {"down", PNTR_APP_GAMEPAD_BUTTON_DOWN},
+        {"left", PNTR_APP_GAMEPAD_BUTTON_LEFT},
+        {"y", PNTR_APP_GAMEPAD_BUTTON_Y},
+        {"b", PNTR_APP_GAMEPAD_BUTTON_B},
+        {"a", PNTR_APP_GAMEPAD_BUTTON_A},
+        {"x", PNTR_APP_GAMEPAD_BUTTON_X},
+        {"lb", PNTR_APP_GAMEPAD_BUTTON_LEFT_SHOULDER},
+        {"lt", PNTR_APP_GAMEPAD_BUTTON_LEFT_TRIGGER},
+        {"rb", PNTR_APP_GAMEPAD_BUTTON_RIGHT_SHOULDER},
+        {"rt", PNTR_APP_GAMEPAD_BUTTON_RIGHT_TRIGGER},
+        {"select", PNTR_APP_GAMEPAD_BUTTON_SELECT},
+        {"menu", PNTR_APP_GAMEPAD_BUTTON_MENU},
+        {"start", PNTR_APP_GAMEPAD_BUTTON_START},
+        {"l3", PNTR_APP_GAMEPAD_BUTTON_LEFT_THUMB},
+        {"r3", PNTR_APP_GAMEPAD_BUTTON_RIGHT_THUMB},
+    };
+    for (size_t i = 0; name != NULL && i < sizeof(buttons) / sizeof(buttons[0]); i++) {
+        if (_pntr_app_name_equals(name, buttons[i].name)) {
+            return buttons[i].button;
+        }
+    }
+    return PNTR_APP_GAMEPAD_BUTTON_UNKNOWN;
+}
+
+PNTR_APP_API pntr_app_mouse_button pntr_app_mouse_button_from_name(const char* name) {
+    static const struct {
+        const char* name;
+        pntr_app_mouse_button button;
+    } buttons[] = {
+        {"left", PNTR_APP_MOUSE_BUTTON_LEFT},
+        {"right", PNTR_APP_MOUSE_BUTTON_RIGHT},
+        {"middle", PNTR_APP_MOUSE_BUTTON_MIDDLE},
+        {"x1", PNTR_APP_MOUSE_BUTTON_X1},
+        {"x2", PNTR_APP_MOUSE_BUTTON_X2},
+    };
+    for (size_t i = 0; name != NULL && i < sizeof(buttons) / sizeof(buttons[0]); i++) {
+        if (_pntr_app_name_equals(name, buttons[i].name)) {
+            return buttons[i].button;
+        }
+    }
+    return PNTR_APP_MOUSE_BUTTON_UNKNOWN;
+}
+
 PNTR_APP_API bool pntr_app_letterbox(int screenWidth, int screenHeight, int surfaceWidth, int surfaceHeight, float* outX, float* outY, float* outWidth, float* outHeight) {
     if (screenWidth <= 0 || screenHeight <= 0 || surfaceWidth <= 0 || surfaceHeight <= 0) {
         return false;
@@ -2246,9 +2418,9 @@ PNTR_APP_API bool pntr_sound_playing(pntr_sound* sound) {
     #endif
 }
 
-PNTR_APP_API void pntr_app_manual_save_load_data(pntr_app* app, pntr_app_event* event, const char* fileName) {
+PNTR_APP_API bool pntr_app_manual_save_load_data(pntr_app* app, pntr_app_event* event, const char* fileName) {
     if (app == NULL || event == NULL || fileName == NULL) {
-        return;
+        return false;
     }
 
     if (event->type == PNTR_APP_EVENTTYPE_LOAD) {
@@ -2256,13 +2428,13 @@ PNTR_APP_API void pntr_app_manual_save_load_data(pntr_app* app, pntr_app_event* 
 
         void* data = pntr_load_file(fileName, &size);
         if (data == NULL) {
-            return;
+            return false;
         }
         size_t decoded_size = b64_decoded_size((const char*)data, (size_t)size);
         unsigned char* saveData = (unsigned char*)pntr_load_memory(decoded_size + (size_t)1);
         if (saveData == NULL) {
             pntr_unload_file((unsigned char*)data);
-            return;
+            return false;
         }
 
         // Clear out the data, including the trailing byte.
@@ -2283,15 +2455,17 @@ PNTR_APP_API void pntr_app_manual_save_load_data(pntr_app* app, pntr_app_event* 
         event->save = NULL;
         event->save_size = 0;
         pntr_unload_file((unsigned char*)data);
+        return true;
     }
-    else if (event->type == PNTR_APP_EVENTTYPE_SAVE) {
+
+    if (event->type == PNTR_APP_EVENTTYPE_SAVE) {
         // Load the memory
         size_t capacity = pntr_app_save_size(app);
         event->save_size = capacity;
         event->save = pntr_load_memory(event->save_size);
         if (event->save == NULL) {
             event->save_size = 0;
-            return;
+            return false;
         }
 
         // Clear it, so that any bytes the application doesn't write aren't uninitialized heap
@@ -2314,13 +2488,14 @@ PNTR_APP_API void pntr_app_manual_save_load_data(pntr_app* app, pntr_app_event* 
             pntr_unload_memory(event->save);
             event->save = NULL;
             event->save_size = 0;
-            return;
+            return false;
         }
 
         size_t result_size = b64_encode(encoded, (const unsigned char*)event->save, (size_t)event->save_size);
 
         // Save
-        if (!pntr_save_file(fileName, encoded, (unsigned int)result_size)) {
+        bool saved = pntr_save_file(fileName, encoded, (unsigned int)result_size);
+        if (!saved) {
             pntr_app_log(PNTR_APP_LOG_ERROR, "pntr_app: Failed to write the save file");
         }
 
@@ -2329,7 +2504,10 @@ PNTR_APP_API void pntr_app_manual_save_load_data(pntr_app* app, pntr_app_event* 
         pntr_unload_memory((void*)encoded);
         event->save = NULL;
         event->save_size = 0;
+        return saved;
     }
+
+    return false;
 }
 
 PNTR_APP_API void pntr_app_save_header_write(void* data, uint32_t length) {
