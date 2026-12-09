@@ -830,6 +830,15 @@ bool Init(pntr_app* app) {
         ASSERT(!pntr_app_manual_save_load_data(app, &e, saveFileName));
         ASSERT(loadCount == 1);
 
+        // Corrupt or empty files aren't handed to the callback.
+        const char* corrupt[] = {"", "!!!! not base64", "AAAA!AAA", "AA=A", "A=B="};
+        for (size_t i = 0; i < sizeof(corrupt) / sizeof(corrupt[0]); i++) {
+            ASSERT(pntr_save_file(saveFileName, corrupt[i], (unsigned int)strlen(corrupt[i])));
+            ASSERT(!pntr_app_manual_save_load_data(app, &e, saveFileName));
+            ASSERT(loadCount == 1);
+        }
+        ASSERT(remove(saveFileName) == 0);
+
         // Saving somewhere that can't be written reports the failure.
         e.type = PNTR_APP_EVENTTYPE_SAVE;
         ASSERT(!pntr_app_manual_save_load_data(app, &e, "pntr_app_test_missing_folder/pntr_app_test.save"));
