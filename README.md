@@ -70,7 +70,7 @@ PNTR_APP_ESP32
 
 ## API
 
-For rendering, see the [pntr API](https://github.com/RobLoach/pntr).
+For rendering, see the [pntr API](https://github.com/RobLoach/pntr). For options, see [docs/API.md](docs/API.md).
 
 ``` c
 // Application
@@ -87,6 +87,10 @@ float pntr_app_delta_time(pntr_app* app);
 int pntr_app_fps(pntr_app* app);
 void pntr_app_set_clipboard(pntr_app* app, const char* text, int len);
 const char* pntr_app_clipboard(pntr_app* app);
+const char* pntr_app_option(pntr_app* app, const char* key);
+int pntr_app_option_int(pntr_app* app, const char* key);
+float pntr_app_option_float(pntr_app* app, const char* key);
+bool pntr_app_option_bool(pntr_app* app, const char* key);
 void pntr_app_set_save_size(pntr_app* app, size_t size);
 size_t pntr_app_save_size(pntr_app* app);
 bool pntr_app_has_feature(pntr_app* app, pntr_app_feature feature);

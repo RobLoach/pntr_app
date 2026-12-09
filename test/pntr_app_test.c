@@ -12,6 +12,7 @@ typedef struct AppData {
 
 #include <stdio.h> // sprintf, fprintf
 #include <stdlib.h> // exit
+#include <string.h> // strcmp
 
 /**
  * Check a condition, reporting which one failed and where.
@@ -212,6 +213,67 @@ bool Init(pntr_app* app) {
         ASSERT(clipboard[2] == 'o');
         ASSERT(clipboard[3] == 'd');
         ASSERT(clipboard[4] == '\0');
+    }
+
+    // pntr_app_option()
+    {
+        // The default is the first of the values.
+        const char* value = pntr_app_option(app, "test_difficulty");
+        ASSERT(value != NULL);
+        ASSERT(strcmp(value, "normal") == 0);
+
+        // A single value is its own default.
+        value = pntr_app_option(app, "test_single");
+        ASSERT(value != NULL);
+        ASSERT(strcmp(value, "on") == 0);
+
+        // An empty or missing list of values defaults to an empty string.
+        value = pntr_app_option(app, "test_empty");
+        ASSERT(value != NULL);
+        ASSERT(value[0] == '\0');
+        value = pntr_app_option(app, "test_null");
+        ASSERT(value != NULL);
+        ASSERT(value[0] == '\0');
+
+        // Defaults are cached, so asking again returns the same memory.
+        ASSERT(pntr_app_option(app, "test_difficulty") == pntr_app_option(app, "test_difficulty"));
+        ASSERT(strcmp(pntr_app_option(app, "test_single"), "on") == 0);
+
+        // Unknown keys, and prefixes of known keys, aren't options.
+        ASSERT(pntr_app_option(app, "test_unknown") == NULL);
+        ASSERT(pntr_app_option(app, "test_diff") == NULL);
+        ASSERT(pntr_app_option(app, "test_difficultyy") == NULL);
+        ASSERT(pntr_app_option(app, NULL) == NULL);
+        ASSERT(pntr_app_option(NULL, "test_difficulty") == NULL);
+
+        // An application without options has none to report.
+        pntr_app empty = {0};
+        ASSERT(pntr_app_option(&empty, "test_difficulty") == NULL);
+    }
+
+    // pntr_app_option_int(), pntr_app_option_float(), pntr_app_option_bool()
+    {
+        ASSERT(pntr_app_option_int(app, "test_int") == 3);
+        ASSERT(pntr_app_option_int(app, "test_int_negative") == -12);
+        ASSERT(pntr_app_option_int(app, "test_float") == 0);
+        ASSERT(pntr_app_option_int(app, "test_difficulty") == 0);
+        ASSERT(pntr_app_option_int(app, "test_unknown") == 0);
+        ASSERT(pntr_app_option_int(NULL, "test_int") == 0);
+
+        ASSERT(pntr_app_option_float(app, "test_float") > 0.499f);
+        ASSERT(pntr_app_option_float(app, "test_float") < 0.501f);
+        ASSERT(pntr_app_option_float(app, "test_float_negative") < -2.249f);
+        ASSERT(pntr_app_option_float(app, "test_float_negative") > -2.251f);
+        ASSERT(pntr_app_option_float(app, "test_int") == 3.0f);
+        ASSERT(pntr_app_option_float(app, "test_unknown") == 0.0f);
+
+        ASSERT(pntr_app_option_bool(app, "test_bool") == true);
+        ASSERT(pntr_app_option_bool(app, "test_bool_upper") == true);
+        ASSERT(pntr_app_option_bool(app, "test_bool_disabled") == false);
+        ASSERT(pntr_app_option_bool(app, "test_single") == true);
+        ASSERT(pntr_app_option_bool(app, "test_difficulty") == false);
+        ASSERT(pntr_app_option_bool(app, "test_empty") == false);
+        ASSERT(pntr_app_option_bool(app, "test_unknown") == false);
     }
 
     // pntr_app_mouse_x(), pntr_app_mouse_y(), pntr_app_mouse_delta_x(), pntr_app_mouse_delta_y()
@@ -991,6 +1053,20 @@ void Close(pntr_app* app) {
     pntr_unload_memory(appData);
 }
 
+static const pntr_app_option_definition options[] = {
+    { "test_difficulty", "Difficulty", "normal|hard|easy" },
+    { "test_single", "Single", "on" },
+    { "test_empty", "Empty", "" },
+    { "test_null", "Null", NULL },
+    { "test_int", "Int", "3|1|2" },
+    { "test_int_negative", "Negative Int", "-12|0" },
+    { "test_float", "Float", "0.5|1.0" },
+    { "test_float_negative", "Negative Float", "-2.25|0" },
+    { "test_bool", "Bool", "enabled|disabled" },
+    { "test_bool_upper", "Upper Bool", "TRUE|false" },
+    { "test_bool_disabled", "Disabled Bool", "disabled|enabled" },
+};
+
 pntr_app Main(int argc, char* argv[]) {
     (void)argc;
     (void)argv;
@@ -1002,6 +1078,8 @@ pntr_app Main(int argc, char* argv[]) {
         .update = Update,
         .close = Close,
         .event = Event,
-        .fps = 5
+        .fps = 5,
+        .options = options,
+        .optionsCount = (int)(sizeof(options) / sizeof(options[0]))
     };
 }
