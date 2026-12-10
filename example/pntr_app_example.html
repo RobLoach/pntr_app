@@ -19,13 +19,16 @@
     <meta property="og:description" content="Application wrapper for pntr">
 
     <!-- Favicon -->
+    <!--
     <link rel="shortcut icon" href="https://raw.githubusercontent.com/RobLoach/pntr/master/examples/resources/logo-32x32.png">
+    -->
 
     <style>
       body {
         font-family: arial;
         margin: 0;
         padding: none;
+        background-color: black;
       }
 
       #header {
@@ -48,13 +51,27 @@
 
       .emscripten { padding-right: 0; margin-left: auto; margin-right: auto; display: block; }
       div.emscripten { text-align: center; }
+      /*
       div.emscripten_border { border: 1px solid black; }
+      */
 
       /* NOTE: Canvas *must not* have any border or padding, or mouse coords will be wrong */
       canvas.emscripten {
         border: 0px none;
         background: black;
-        width: 100%;
+        /* Fit the viewport, keeping the aspect ratio set by pntr_app_web.h */
+        width: min(100%, calc(100vh * var(--pntr-app-aspect)));
+        height: auto;
+        max-width: 100%;
+        max-height: 100vh;
+        image-rendering: pixelated;
+      }
+
+      #canvas-container:fullscreen {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: black;
       }
 
       .spinner {
@@ -115,18 +132,6 @@
         margin-right: 20px;
       }
 
-      #output {
-        width: 100%;
-        height: 140px;
-        margin: 0 auto;
-        margin-top: 10px;
-        display: block;
-        background-color: black;
-        color: rgb(37, 174, 38);
-        font-family: 'Lucida Console', Monaco, monospace;
-        outline: none;
-      }
-
       input[type=button] {
         background-color: lightgray;
         border: 4px solid darkgray;
@@ -141,6 +146,19 @@
         background-color: #f5f5f5ff;
         border-color: black;
       }
+
+      button {
+        margin: 0.5em 0.5em;
+        padding: 0.2em 0.4em;
+        font-size: 2em;
+        background-color: #F8F8F2;
+        color: #282A36;
+        cursor: pointer;
+        border: #282A36;
+      }
+      button:active {
+        background-color: #44475A;
+      }
     </style>
   </head>
   <body>
@@ -150,22 +168,25 @@
         <div class="spinner" id='spinner'></div>
         <div class="emscripten" id="status">Downloading...</div>
 
-        <span id='controls'>
-          <span><input type="button" value="🖵 FULLSCREEN" onclick="Module.requestFullscreen(false, false)"></span>
-          <span><input type="button" id="btn-audio" value="🔇 SUSPEND" onclick="toggleAudio()"></span>
-        </span>
-
         <div class="emscripten">
           <progress value="0" max="100" id="progress" hidden=1></progress>
         </div>
     </div>
 
-    <div class="emscripten_border">
+    <div class="emscripten_border" id="canvas-container">
       <canvas class="emscripten" id="canvas" oncontextmenu="event.preventDefault()" tabindex=-1></canvas>
     </div>
 
-    <textarea id="output" rows="8"></textarea>
+    <div class="controls">
+        <button type="button" onclick="Module._pntr_app_emscripten_save_state(Module.pntr_app); return false;">Save</button>
+        <button type="button" onclick="Module._pntr_app_emscripten_load_state(Module.pntr_app); return false;">Load</button>
+        <button type="button" onclick="document.querySelector('#canvas-container').requestFullscreen(); return false;">Fullscreen</button>
+    </div>
 
+    <!--
+        TODO: Add File Saver?
+    -->
+    <!--
     <script type='text/javascript' src="https://cdn.jsdelivr.net/gh/eligrey/FileSaver.js/dist/FileSaver.min.js"> </script>
     <script type='text/javascript'>
         function saveFileFromMEMFSToDisk(memoryFSname, localFSname)     // This can be called by C/C++ code
@@ -185,7 +206,10 @@
             saveAs(blob, localFSname);
         }
     </script>
+    -->
+
     <script type='text/javascript'>
+        var headerElement = document.querySelector("#header");
         var statusElement = document.querySelector('#status');
         var progressElement = document.querySelector('#progress');
         var spinnerElement = document.querySelector('#spinner');
@@ -193,27 +217,18 @@
             preRun: [],
             postRun: [],
             print: (function() {
-                var element = document.querySelector('#output');
-
-                if (element) element.value = '';    // Clear browser cache
-
                 return function(text) {
-                    if (arguments.length > 1) text = Array.prototype.slice.call(arguments).join(' ');
-                    // These replacements are necessary if you render to raw HTML
-                    //text = text.replace(/&/g, "&amp;");
-                    //text = text.replace(/</g, "&lt;");
-                    //text = text.replace(/>/g, "&gt;");
-                    //text = text.replace('\n', '<br>', 'g');
-                    console.log(text);
-
-                    if (element) {
-                        element.value += text + "\n";
-                        element.scrollTop = element.scrollHeight; // focus on bottom
+                    if (arguments.length > 1) {
+                        text = Array.prototype.slice.call(arguments).join(' ');
                     }
+
+                    console.log(text);
                 };
             })(),
             printErr: function(text) {
-                if (arguments.length > 1) text = Array.prototype.slice.call(arguments).join(' ');
+                if (arguments.length > 1) {
+                    text = Array.prototype.slice.call(arguments).join(' ');
+                }
 
                 console.error(text);
             },
@@ -250,6 +265,7 @@
                     progressElement.max = null;
                     progressElement.hidden = true;
                     if (!text) spinnerElement.style.display = 'none';
+                    headerElement.style.display = 'none';
                 }
 
                 statusElement.innerHTML = text;
