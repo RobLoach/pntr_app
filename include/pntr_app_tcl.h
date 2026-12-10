@@ -813,21 +813,29 @@ static TCL_Result _pntr_app_tcl_cursor(TCL* tcl, int argc, const char* argv[], v
 // Gamepad
 
 /**
+ * What the gamepad commands do with the button.
+ */
+typedef enum _pntr_app_tcl_gamepad_action {
+    _PNTR_APP_TCL_GAMEPAD_TAP,
+    _PNTR_APP_TCL_GAMEPAD_DOWN,
+    _PNTR_APP_TCL_GAMEPAD_UP,
+} _pntr_app_tcl_gamepad_action;
+
+/**
  * gamepad, gamepaddown and gamepadup, with the userdata saying which.
  */
 static TCL_Result _pntr_app_tcl_gamepad(TCL* tcl, int argc, const char* argv[], void* userdata) {
-    const char* which = (const char*)userdata;
+    _pntr_app_tcl_gamepad_action action = *(const _pntr_app_tcl_gamepad_action*)userdata;
+    static const char* usages[] = {"gamepad button ?index?", "gamepaddown button ?index?", "gamepadup button ?index?"};
     int gamepad = 0;
-    if (argc < 2 || argc > 3) {
-        return TCL_Error(tcl, "wrong # args: should be \"%s button ?index?\"", argv[0]);
-    }
-    if (argc > 2 && pntr_tcl_get_int(tcl, argv[2], &gamepad) != TCL_OK) {
+    if (_pntr_app_tcl_args(tcl, argc, 1, 2, usages[action]) != TCL_OK ||
+        (argc > 2 && pntr_tcl_get_int(tcl, argv[2], &gamepad) != TCL_OK)) {
         return TCL_ERROR;
     }
-    if (which[0] == 't') {
+    if (action == _PNTR_APP_TCL_GAMEPAD_TAP) {
         return _pntr_app_tcl_tap(tcl, "gamepad", argv[1], gamepad);
     }
-    return _pntr_app_tcl_push_input(tcl, "gamepad", argv[1], gamepad, which[0] == 'd');
+    return _pntr_app_tcl_push_input(tcl, "gamepad", argv[1], gamepad, action == _PNTR_APP_TCL_GAMEPAD_DOWN);
 }
 
 /**
@@ -955,13 +963,11 @@ static TCL_Result _pntr_app_tcl_title(TCL* tcl, int argc, const char* argv[], vo
 static TCL_Result _pntr_app_tcl_seed(TCL* tcl, int argc, const char* argv[], void* userdata) {
     (void)userdata;
     int seed = 0;
-    if (_pntr_app_tcl_args(tcl, argc, 1, 1, "seed seed") != TCL_OK || TCL_ParseInt(tcl, argv[1], &seed) != TCL_OK) {
+    if (_pntr_app_tcl_args(tcl, argc, 1, 1, "seed seed") != TCL_OK || pntr_tcl_get_int(tcl, argv[1], &seed) != TCL_OK) {
         return TCL_ERROR;
     }
-    if (seed < 0) {
-        return TCL_Error(tcl, "seed can't be negative");
-    }
-    pntr_app_random_set_seed(_pntr_app_tcl_app(tcl), (uint64_t)seed);
+    // Any integer is a seed, with negative ones wrapping around, like casting them would.
+    pntr_app_random_set_seed(_pntr_app_tcl_app(tcl), (uint64_t)(int64_t)seed);
     return TCL_OK;
 }
 
@@ -988,6 +994,9 @@ bool pntr_app_platform_init(pntr_app* app) {
     static const pntr_app_event_type reset = PNTR_APP_EVENTTYPE_RESET;
     static const pntr_app_event_type cheatReset = PNTR_APP_EVENTTYPE_CHEAT_RESET;
     static const int down = 1;
+    static const _pntr_app_tcl_gamepad_action gamepadTap = _PNTR_APP_TCL_GAMEPAD_TAP;
+    static const _pntr_app_tcl_gamepad_action gamepadDown = _PNTR_APP_TCL_GAMEPAD_DOWN;
+    static const _pntr_app_tcl_gamepad_action gamepadUp = _PNTR_APP_TCL_GAMEPAD_UP;
     static const struct {
         const char* name;
         TCL_CommandFunc func;
@@ -1017,9 +1026,9 @@ bool pntr_app_platform_init(pntr_app* app) {
         {"cursor", _pntr_app_tcl_cursor, NULL},
 
         // Gamepad
-        {"gamepad", _pntr_app_tcl_gamepad, "tap"},
-        {"gamepaddown", _pntr_app_tcl_gamepad, "down"},
-        {"gamepadup", _pntr_app_tcl_gamepad, "up"},
+        {"gamepad", _pntr_app_tcl_gamepad, &gamepadTap},
+        {"gamepaddown", _pntr_app_tcl_gamepad, &gamepadDown},
+        {"gamepadup", _pntr_app_tcl_gamepad, &gamepadUp},
         {"hold", _pntr_app_tcl_hold, NULL},
 
         // Events
