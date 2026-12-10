@@ -137,10 +137,11 @@ endif()
 if (PNTR_APP_BUILD_EXAMPLE_MINIFB AND NOT EMSCRIPTEN)
     find_package(minifb REQUIRED)
     find_package(miniaudio QUIET)
+    find_package(raudio REQUIRED)
     add_executable(pntr_app_example_minifb
         pntr_app_example.c
     )
-    target_compile_definitions(pntr_app_example_minifb PUBLIC PNTR_APP_MINIFB)
+    target_compile_definitions(pntr_app_example_minifb PUBLIC PNTR_APP_MINIFB PNTR_APP_RAUDIO)
     set_property(TARGET pntr_app_example_minifb PROPERTY C_STANDARD 11)
 
     # minifb has some C++ in it, so link with the C++ runtime.
@@ -150,6 +151,7 @@ if (PNTR_APP_BUILD_EXAMPLE_MINIFB AND NOT EMSCRIPTEN)
         pntr
         pntr_app
         minifb
+        raudio
     )
 
     # Strict Warnings and Errors

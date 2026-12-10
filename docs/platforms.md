@@ -583,24 +583,26 @@ not.
 | `PNTR_APP_SET_ICON` | | yes | yes | yes | | yes | | |
 | `PNTR_APP_SET_CLIPBOARD` | | yes | yes | | | yes | | |
 | `PNTR_APP_CLIPBOARD` | | yes | yes | | | yes | | |
-| `PNTR_APP_INIT_AUDIO` | | yes | | | | | yes | |
-| `PNTR_APP_CLOSE_AUDIO` | | yes | | | | | yes | |
-| `PNTR_APP_LOAD_SOUND_FROM_MEMORY` | | yes | yes | | | yes | yes | |
-| `PNTR_APP_UNLOAD_SOUND` | | yes | yes | | | yes | yes | |
-| `PNTR_APP_PLAY_SOUND` | | yes | yes | | | yes | yes | |
-| `PNTR_APP_STOP_SOUND` | | yes | yes | | | yes | yes | |
-| `PNTR_APP_SET_VOLUME` | | yes | yes | | | yes | yes | |
-| `PNTR_APP_SOUND_PLAYING` | | yes | yes | | | yes | yes | |
+| `PNTR_APP_INIT_AUDIO` | | yes | | | raudio | | yes | |
+| `PNTR_APP_CLOSE_AUDIO` | | yes | | | raudio | | yes | |
+| `PNTR_APP_LOAD_SOUND_FROM_MEMORY` | | yes | yes | | raudio | yes | yes | |
+| `PNTR_APP_UNLOAD_SOUND` | | yes | yes | | raudio | yes | yes | |
+| `PNTR_APP_PLAY_SOUND` | | yes | yes | | raudio | yes | yes | |
+| `PNTR_APP_STOP_SOUND` | | yes | yes | | raudio | yes | yes | |
+| `PNTR_APP_SET_VOLUME` | | yes | yes | | raudio | yes | yes | |
+| `PNTR_APP_SOUND_PLAYING` | | yes | yes | | raudio | yes | yes | |
 | `PNTR_LOAD_FILE` | | yes | yes | | | | yes | SD only |
 | `PNTR_SAVE_FILE` | | yes | yes | | | | yes | SD only |
 
 Known gaps, so a new backend knows what it is allowed to leave out:
 
-- **CLI, RGFW, minifb and ESP32 define no sound hooks at all.** Every sound call is a silent no-op there and
+- **CLI, RGFW and ESP32 define no sound hooks at all.** Every sound call is a silent no-op there and
   `pntr_load_sound()` returns `NULL`.
 - **Cheats and reset are libretro-only.** `PNTR_APP_EVENTTYPE_CHEAT`,
   `PNTR_APP_EVENTTYPE_CHEAT_RESET` and `PNTR_APP_EVENTTYPE_RESET` are pushed from
   `include/pntr_app_libretro.h` and nowhere else.
+- **minifb only has sound with `PNTR_APP_RAUDIO`**, which defines the sound hooks with raudio in
+  `include/extensions/pntr_app_raudio.h`. Any other platform without sound could use it too.
 - **File drop is SDL, raylib, RGFW and web only.**
 - **raylib and web have no `PNTR_APP_INIT_AUDIO`/`PNTR_APP_CLOSE_AUDIO`.** raylib calls
   `InitAudioDevice()` and `CloseAudioDevice()` inside its own init and close; the web backend has

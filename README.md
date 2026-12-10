@@ -153,7 +153,7 @@ cmake --build build
 
 The RGFW example fetches RGFW automatically. On Linux, it needs the X11 and Xrandr development packages, like `libx11-dev` and `libxrandr-dev`.
 
-The minifb example fetches [minifb](https://github.com/emoon/minifb) automatically. On Linux, it needs the X11, OpenGL and xkbcommon development packages, like `libx11-dev`, `libgl1-mesa-dev` and `libxkbcommon-dev`.
+The minifb example fetches [minifb](https://github.com/emoon/minifb) automatically, along with [raudio](https://github.com/raysan5/raudio) for sound, with `PNTR_APP_RAUDIO`. On Linux, it needs the X11, Xrandr, OpenGL and xkbcommon development packages, like `libx11-dev`, `libxrandr-dev`, `libgl1-mesa-dev` and `libxkbcommon-dev`.
 
 You can disable building some examples by using...
 

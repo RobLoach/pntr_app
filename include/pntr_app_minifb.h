@@ -9,6 +9,9 @@
  * update() has already run. The events are queued and pushed at the start of the next frame,
  * so that update() sees every press and release.
  *
+ * minifb has no sound of its own. Define PNTR_APP_RAUDIO for sound with raudio, which needs to be
+ * on the include path. See extensions/pntr_app_raudio.h.
+ *
  *     F5    Save the state.
  *     F9    Load the state.
  */
@@ -17,7 +20,7 @@
 #define PNTR_APP_MINIFB_H__
 
 // Platform capabilities, reported by pntr_app_has_feature().
-// No gamepad, file drop, cheats, sound, icon or clipboard.
+// No gamepad, file drop, cheats, icon or clipboard, or sound without PNTR_APP_RAUDIO.
 #define PNTR_APP_HAS_KEYBOARD
 #define PNTR_APP_HAS_MOUSE
 #define PNTR_APP_HAS_SAVE_LOAD
@@ -51,6 +54,10 @@ bool pntr_app_minifb_show_mouse(pntr_app* app, bool show);
 #define PNTR_APP_MINIFB_IMPLEMENTATION_ONCE
 
 #include <string.h> // memset
+
+#ifdef PNTR_APP_RAUDIO
+    #include "extensions/pntr_app_raudio.h"
+#endif
 
 static pntr_app_key pntr_app_minifb_key(mfb_key key) {
     // minifb and pntr_app both use GLFW's key codes, so a key maps to itself when pntr_app has it.
@@ -220,6 +227,10 @@ bool pntr_app_platform_render(pntr_app* app) {
     if (!pntr_app_minifb_check_state(platform, mfb_update_ex(platform->window, screen->data, (unsigned)screen->width, (unsigned)screen->height))) {
         return false;
     }
+
+    #ifdef PNTR_APP_RAUDIO
+        pntr_app_raudio_update();
+    #endif
 
     // Wait for the next frame, at the rate set with mfb_set_target_fps().
     if (!mfb_wait_sync(platform->window)) {
