@@ -505,10 +505,25 @@ static TCL_Result _pntr_app_tcl_release(TCL* tcl, const char* device, const char
 }
 
 /**
+ * Presses an input and runs the frames. If the application stops before they're done, the input
+ * is released, so that it isn't left held down when the application closes.
+ */
+static TCL_Result _pntr_app_tcl_press(TCL* tcl, const char* device, const char* name, int gamepad, int frames) {
+    if (_pntr_app_tcl_push_input(tcl, device, name, gamepad, true) != TCL_OK) {
+        return TCL_ERROR;
+    }
+    if (_pntr_app_tcl_frames(tcl, frames) != TCL_OK) {
+        _pntr_app_tcl_push_input(tcl, device, name, gamepad, false);
+        return TCL_ERROR;
+    }
+    return TCL_OK;
+}
+
+/**
  * Taps an input: pressed for a frame, then released for a frame.
  */
 static TCL_Result _pntr_app_tcl_tap(TCL* tcl, const char* device, const char* name, int gamepad) {
-    if (_pntr_app_tcl_push_input(tcl, device, name, gamepad, true) != TCL_OK || _pntr_app_tcl_frames(tcl, 1) != TCL_OK) {
+    if (_pntr_app_tcl_press(tcl, device, name, gamepad, 1) != TCL_OK) {
         return TCL_ERROR;
     }
     return _pntr_app_tcl_release(tcl, device, name, gamepad);
@@ -750,13 +765,14 @@ static TCL_Result _pntr_app_tcl_drag(TCL* tcl, int argc, const char* argv[], voi
 
     pntr_app* app = _pntr_app_tcl_app(tcl);
     _pntr_app_tcl_push_mouse_move(app, x1, y1);
-    if (_pntr_app_tcl_push_input(tcl, "mouse", button, 0, true) != TCL_OK || _pntr_app_tcl_frames(tcl, 1) != TCL_OK) {
+    if (_pntr_app_tcl_press(tcl, "mouse", button, 0, 1) != TCL_OK) {
         return TCL_ERROR;
     }
     for (int i = 1; i <= frames; i++) {
         float t = (float)i / (float)frames;
         _pntr_app_tcl_push_mouse_move(app, x1 + (x2 - x1) * t, y1 + (y2 - y1) * t);
         if (_pntr_app_tcl_frames(tcl, 1) != TCL_OK) {
+            _pntr_app_tcl_push_input(tcl, "mouse", button, 0, false);
             return TCL_ERROR;
         }
     }
@@ -831,7 +847,7 @@ static TCL_Result _pntr_app_tcl_hold(TCL* tcl, int argc, const char* argv[], voi
     if (_pntr_app_tcl_count(tcl, argv[3], "frames", 1, &frames) != TCL_OK || (argc > 4 && pntr_tcl_get_int(tcl, argv[4], &gamepad) != TCL_OK)) {
         return TCL_ERROR;
     }
-    if (_pntr_app_tcl_push_input(tcl, device, argv[2], gamepad, true) != TCL_OK || _pntr_app_tcl_frames(tcl, frames) != TCL_OK) {
+    if (_pntr_app_tcl_press(tcl, device, argv[2], gamepad, frames) != TCL_OK) {
         return TCL_ERROR;
     }
     return _pntr_app_tcl_release(tcl, device, argv[2], gamepad);

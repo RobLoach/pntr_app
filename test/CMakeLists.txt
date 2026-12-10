@@ -94,6 +94,21 @@ if(UNIX)
         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
     )
     set_tests_properties(pntr_app_tcl_test_limit PROPERTIES PASS_REGULAR_EXPRESSION "^error: stdin:1: command count limit exceeded\n$")
+
+    # An application that stops partway through an input doesn't close with it held down.
+    foreach(input "hold key a 10" "hold mouse left 10" "hold gamepad a 10" "drag 0 0 10 10 10")
+        string(REPLACE " " "_" name "${input}")
+        add_test(NAME pntr_app_tcl_test_stop_${name}
+            COMMAND sh -c "printf 'stopat 3\\n${input}\\n' | $<TARGET_FILE:pntr_app_tcl_test>"
+            WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+        )
+        set_tests_properties(pntr_app_tcl_test_stop_${name} PROPERTIES PASS_REGULAR_EXPRESSION "Inputs released")
+    endforeach()
+    add_test(NAME pntr_app_tcl_test_stop_key
+        COMMAND sh -c "printf 'stopat 1\\nkey a\\n' | $<TARGET_FILE:pntr_app_tcl_test>"
+        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+    )
+    set_tests_properties(pntr_app_tcl_test_stop_key PROPERTIES PASS_REGULAR_EXPRESSION "Inputs released")
 endif()
 
 # Commands can come from stdin, each running once it's complete, and replying with a line: its
