@@ -652,14 +652,30 @@ PNTR_APP_API void pntr_app_random_set_seed(pntr_app* app, uint64_t seed);
 PNTR_APP_API uint64_t pntr_app_random_seed(pntr_app* app);
 
 /**
+ * Lets the compiler check a printf-style format string against its arguments.
+ */
+#ifndef PNTR_APP_PRINTF_FORMAT
+    #if defined(__GNUC__) || defined(__clang__)
+        #define PNTR_APP_PRINTF_FORMAT(formatIndex, argsIndex) __attribute__((format(printf, formatIndex, argsIndex)))
+    #else
+        #define PNTR_APP_PRINTF_FORMAT(formatIndex, argsIndex)
+    #endif
+#endif
+
+/**
  * Log a message.
  *
- * @param type The type of message to be logged.
- * @param message The message.
+ * With PNTR_ENABLE_VARGS defined, the message is a printf-style format, followed by its arguments,
+ * up to PNTR_APP_LOG_STRING_LENGTH (256) characters. Without it, the message is logged as it is.
+ * Log text that isn't part of the program, like a file name, with "%s" rather than as the message.
+ *
+ * @param type The type of message to be logged, like PNTR_APP_LOG_INFO, PNTR_APP_LOG_WARNING or PNTR_APP_LOG_ERROR.
+ * @param message The message, or its printf-style format.
+ * @param ... The arguments for the format.
  *
  * @see pntr_app_log_type
  */
-PNTR_APP_API void pntr_app_log(pntr_app_log_type type, const char* message);
+PNTR_APP_API void pntr_app_log(pntr_app_log_type type, const char* message, ...) PNTR_APP_PRINTF_FORMAT(2, 3);
 PNTR_APP_API bool pntr_app_key_pressed(pntr_app* app, pntr_app_key key);
 PNTR_APP_API bool pntr_app_key_down(pntr_app* app, pntr_app_key key);
 PNTR_APP_API bool pntr_app_key_released(pntr_app* app, pntr_app_key key);
@@ -932,9 +948,12 @@ PNTR_APP_API bool pntr_app_platform_update_delta_time(pntr_app* app);
  */
 PNTR_APP_API bool pntr_app_platform_set_size(pntr_app* app, int width, int height);
 
-#ifdef PNTR_ENABLE_VARGS
-PNTR_APP_API void pntr_app_log_ex(pntr_app_log_type type, const char* message, ...);
-#endif
+/**
+ * The same as pntr_app_log(), which now takes printf-style arguments itself.
+ *
+ * @deprecated Use pntr_app_log().
+ */
+#define pntr_app_log_ex pntr_app_log
 
 /**
  * Updates the internal FPS counter.
@@ -1850,42 +1869,47 @@ PNTR_APP_API void* pntr_app_load_arg_file(pntr_app* app, unsigned int* size) {
     return NULL;
 }
 
-PNTR_APP_API void pntr_app_log(pntr_app_log_type type, const char* message) {
-#ifdef PNTR_APP_LOG
-    PNTR_APP_LOG(type, message);
-#else
-    switch (type) {
-        case PNTR_APP_LOG_ERROR:
-            fprintf(stderr, "%s\n", message);
-        break;
-        case PNTR_APP_LOG_DEBUG:
-            // Skip debug messages if NDEBUG is defined.
-            #ifndef NDEBUG
-                printf("%s\n", message);
-            #endif
-        break;
-        default:
-            printf("%s\n", message);
-        break;
+PNTR_APP_API void pntr_app_log(pntr_app_log_type type, const char* message, ...) {
+    if (message == NULL) {
+        return;
     }
-#endif
-}
 
-#ifdef PNTR_ENABLE_VARGS
-PNTR_APP_API void pntr_app_log_ex(pntr_app_log_type type, const char* message, ...) {
-    #ifndef PNTR_APP_LOG_EX_STRING_LENGTH
-    #define PNTR_APP_LOG_EX_STRING_LENGTH 256
+    #ifdef PNTR_ENABLE_VARGS
+        #ifndef PNTR_APP_LOG_STRING_LENGTH
+            #ifdef PNTR_APP_LOG_EX_STRING_LENGTH
+                #define PNTR_APP_LOG_STRING_LENGTH PNTR_APP_LOG_EX_STRING_LENGTH
+            #else
+                #define PNTR_APP_LOG_STRING_LENGTH 256
+            #endif
+        #endif
+        char output[PNTR_APP_LOG_STRING_LENGTH];
+
+        va_list arg_ptr;
+        va_start(arg_ptr, message);
+        vsnprintf(output, PNTR_APP_LOG_STRING_LENGTH, message, arg_ptr);
+        va_end(arg_ptr);
+        message = output;
     #endif
-    char output[PNTR_APP_LOG_EX_STRING_LENGTH];
 
-    va_list arg_ptr;
-    va_start(arg_ptr, message);
-    vsnprintf(output, PNTR_APP_LOG_EX_STRING_LENGTH, message, arg_ptr);
-    va_end(arg_ptr);
-
-    pntr_app_log(type, output);
+    #ifdef PNTR_APP_LOG
+        PNTR_APP_LOG(type, message);
+    #else
+        switch (type) {
+            case PNTR_APP_LOG_ERROR:
+                fprintf(stderr, "%s\n", message);
+            break;
+            case PNTR_APP_LOG_DEBUG:
+                // Skip debug messages if NDEBUG is defined.
+                #ifndef NDEBUG
+                    printf("%s\n", message);
+                #endif
+            break;
+            default:
+                printf("%s\n", message);
+            break;
+        }
+    #endif
 }
-#endif
 
 PNTR_APP_API const char* pntr_app_title(pntr_app* app) {
     if (app == NULL) {
