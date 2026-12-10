@@ -66,6 +66,7 @@ PNTR_APP_LIBRETRO
 PNTR_APP_CLI
 PNTR_APP_WEB
 PNTR_APP_ESP32
+PNTR_APP_TCL
 ```
 
 ## API
@@ -156,6 +157,64 @@ You can disable building some examples by using...
 ``` bash
 cmake -B build -DPNTR_APP_BUILD_EXAMPLE_SDL=false -DPNTR_APP_BUILD_EXAMPLE_RAYLIB=false -DPNTR_APP_BUILD_EXAMPLE_RGFW=false
 cmake --build build
+```
+
+### TCL
+
+Define `PNTR_APP_TCL` to run without a window, driven by a [Tcl](https://www.tcl-lang.org/) script from stdin or a `--script=FILE`. It runs on [pntr_tcl](https://github.com/RobLoach/pntr_tcl), which needs to be on the include path, with the screen as its image, so scripts have variables, loops, procedures and `format`. Frames only advance when a command asks for them, so the same script always produces the same pixels. Use it to test with assertions and reference images, or to record screenshots and GIF frames for documentation.
+
+``` bash
+# Commands from stdin, each running once it's complete, and replying with one line: its result,
+# or "error: stdin:3: ...", with newlines escaped as \n. puts goes to stderr, so another program
+# can drive the application this way, reading a line for each command.
+printf 'frame 10\nkey space\nframe 5\nscreenshot out.png 2\n' | ./build/example/pntr_app_example_tcl
+
+# A script from a file, where errors say which line they're on, like "test.tcl:5: ...".
+# Use --update to save new reference images.
+./build/example/pntr_app_example_tcl --script=test.tcl
+```
+
+``` tcl
+# test.tcl
+frame 30
+until 120 {assert pixel 10 10 white}
+drag 40 80 200 60 20
+hold key right 15
+type hello
+assert pixel 0 0 #000000
+assert image expected.png 2 diff.png
+assert {[frame 0] > 100}
+record frames/%03d.png 60
+
+# Walk right, saving a screenshot every 10 frames.
+for {set i 0} {$i < 5} {incr i} {
+    hold key right 10
+    screenshot [format walk_%d.png $i]
+}
+
+# Draw on top of the screen, then save it.
+cursor
+rect 10 10 100 20 red 2
+text 12 40 yellow "Look here"
+screenshot annotated.png
+```
+
+Along with Tcl, and pntr_tcl's drawing, image and assertion commands, the application gets commands for frames, the keyboard, the mouse, gamepads, file drops, save states and cheats. [pntr_app_tcl.h](include/pntr_app_tcl.h) describes each one.
+
+Add the application's own commands with `pntr_app_tcl()`, which is NULL on other platforms:
+
+``` c
+static TCL_Result get_score(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    return TCL_SetResultInt(tcl, score);
+}
+
+bool Init(pntr_app* app) {
+    pntr_tcl* tcl = pntr_app_tcl(app);
+    if (tcl != NULL) {
+        TCL_CreateCommand(tcl->tcl, "score", get_score, NULL, NULL); // assert {[score] > 10}
+    }
+    return true;
+}
 ```
 
 ### ESP32

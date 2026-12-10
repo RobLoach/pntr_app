@@ -1,0 +1,82 @@
+# The script for pntr_app_tcl_test.c, which checks what it did.
+
+# Input
+frame 3
+key a
+key shift+down
+type "Hi 2"
+click 10 5 right
+wheel -1
+gamepad start 1
+keydown b
+frame
+keyup b
+frame
+hold key c 5
+assert {[typed] eq "aHi 2bc"}
+hold gamepad x 3 2
+drag 0 0 20 10 4
+
+# Waiting: already true, and true after 4 more frames.
+until 10 {assert {[typed] eq "aHi 2bc"}}
+until 10 {expr {[frame 0] == 41}}
+
+# Time
+seconds 0.5
+fps 30
+seconds 1
+
+# Events
+drop "some folder/file.txt"
+cheat ABC 2
+cheat DEF 3 off
+cheatreset
+reset
+clipboard "hello world"
+assert {[clipboard] eq "hello world"}
+assert {[title] eq "pntr_app_tcl_test"}
+save pntr_app_tcl_test.sav
+load pntr_app_tcl_test.sav
+seed 1234
+
+# Screen
+size 32 16
+frame
+screenshot pntr_app_tcl_test.png
+screenshot pntr_app_tcl_test_2x.png 2
+assert pixel 0 0 #e62937
+assert image pntr_app_tcl_test.png
+assert {[size] eq "32 16"}
+lassign [mouse] x y
+assert {$x == 20 && $y == 10}
+assert {[fps] == 30}
+record pntr_app_tcl_test_%02d.png 3
+puts [ascii 16]
+
+# Drawing, on a larger screen
+size 64 32
+image pntr_app_tcl_test.png 0 0
+rect 0 0 32 16 white
+fillrect 2 2 4 4 green
+line 0 15 31 15 blue 2
+circle 26 8 3 yellow
+fillcircle 26 8 1 orange
+text 8 4 white Hi
+pixel 34 3 yellow
+arc 48 20 8 0 180 purple
+polyline pink 2 40 2 60 2 60 10
+cursor
+assert pixel 3 3 green
+assert pixel 34 3 yellow
+assert pixel 48 28 purple
+assert pixel 60 6 pink
+screenshot pntr_app_tcl_test_draw.png
+
+# Scripts
+source pntr_app_tcl_test_source.tcl
+assert {[frame 0] == 107}
+puts [format "done after %d frames" [frame 0]]
+exit
+
+# Nothing runs after exit.
+frame 100
