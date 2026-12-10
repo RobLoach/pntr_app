@@ -1,27 +1,11 @@
-#include <stdlib.h> // realloc
+#ifdef PNTR_APP_CLI
+#ifndef PNTR_APP_CLI_H__
+#define PNTR_APP_CLI_H__
 
-// Termbox2
-#ifndef PNTR_APP_DISABLE_TERMBOX
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wconversion"
-#pragma GCC diagnostic ignored "-Wimplicit-function-declaration"
-#pragma GCC diagnostic ignored "-Wsign-conversion"
-#define tb_malloc  pntr_load_memory
-#define tb_realloc realloc
-#define tb_free    pntr_unload_memory
-#define TB_IMPL
-#include "external/termbox2.h"
-#pragma GCC diagnostic pop
-#endif
-
-#include <stdio.h>
-
-// Random Number Generator
-#include "extensions/pntr_app_random_stdlib.h"
-
-#ifndef PNTR_APP_CLI_LOG_FILE
-#define PNTR_APP_CLI_LOG_FILE "log.txt"
-#endif
+// Platform capabilities, reported by pntr_app_has_feature().
+// No gamepad, sound, clipboard, window title, icon, file drop, save state or cheats.
+#define PNTR_APP_HAS_KEYBOARD
+#define PNTR_APP_HAS_MOUSE
 
 typedef struct pntr_app_cli_platform {
     int mouseX;
@@ -30,13 +14,47 @@ typedef struct pntr_app_cli_platform {
     bool mouseButtonsPressed[PNTR_APP_MOUSE_BUTTON_LAST];
 } pntr_app_cli_platform;
 
-bool pntr_app_events(pntr_app* app) {
+#endif  // PNTR_APP_CLI_H__
+
+#if defined(PNTR_APP_IMPLEMENTATION) && !defined(PNTR_APP_HEADER_ONLY)
+#ifndef PNTR_APP_CLI_IMPLEMENTATION_ONCE
+#define PNTR_APP_CLI_IMPLEMENTATION_ONCE
+
+#include <stdlib.h> // realloc
+
+// Termbox2
+#ifndef PNTR_APP_DISABLE_TERMBOX
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wconversion"
+#pragma GCC diagnostic ignored "-Wimplicit-function-declaration"
+#pragma GCC diagnostic ignored "-Wsign-conversion"
+// Keep termbox2 on one allocator. pntr has no realloc, so mixing pntr_load_memory with libc
+// realloc/free breaks as soon as an application overrides PNTR_MALLOC and PNTR_FREE.
+#define tb_malloc  malloc
+#define tb_realloc realloc
+#define tb_free    free
+#define TB_OPT_EGC
+#define TB_IMPL
+#include "external/termbox2.h"
+#pragma GCC diagnostic pop
+#endif
+
+#include <stdio.h>
+#include <time.h> // time()
+#include <string.h> // memset
+
+#ifndef PNTR_APP_CLI_LOG_FILE
+#define PNTR_APP_CLI_LOG_FILE "log.txt"
+#endif  // PNTR_APP_CLI_LOG_FILE
+
+bool pntr_app_platform_events(pntr_app* app) {
     if (app == NULL || app->platform == NULL) {
         return false;
     }
 
     pntr_app_cli_platform* platform = (pntr_app_cli_platform*)app->platform;
-    pntr_app_event event;
+    pntr_app_event event = {0};
+    event.app = app;
 
     // Key Up
     event.type = PNTR_APP_EVENTTYPE_KEY_UP;
@@ -61,6 +79,7 @@ bool pntr_app_events(pntr_app* app) {
 
     // Delay for an input event, for maintain the FPS.
     if (app->fps <= 0) {
+        //pntr_app_platform_render(app);
         tb_poll_event(&ev);
     }
     else {
@@ -121,7 +140,7 @@ bool pntr_app_events(pntr_app* app) {
             else if (ev.key == TB_KEY_INSERT) event.key = PNTR_APP_KEY_INSERT;
             else if (ev.key == TB_KEY_DELETE) event.key = PNTR_APP_KEY_DELETE;
             else if (ev.key == TB_KEY_HOME) event.key = PNTR_APP_KEY_HOME;
-            else if (ev.key == TB_KEY_END) event.key = PNTR_APP_KEY_HOME;
+            else if (ev.key == TB_KEY_END) event.key = PNTR_APP_KEY_END;
             else if (ev.key == TB_KEY_PGUP) event.key = PNTR_APP_KEY_PAGE_UP;
             else if (ev.key == TB_KEY_PGDN) event.key = PNTR_APP_KEY_PAGE_DOWN;
             else if (ev.key == TB_KEY_ARROW_UP) event.key = PNTR_APP_KEY_UP;
@@ -129,6 +148,8 @@ bool pntr_app_events(pntr_app* app) {
             else if (ev.key == TB_KEY_ARROW_LEFT) event.key = PNTR_APP_KEY_LEFT;
             else if (ev.key == TB_KEY_ARROW_RIGHT) event.key = PNTR_APP_KEY_RIGHT;
             else if (ev.key == TB_KEY_BACK_TAB) event.key = PNTR_APP_KEY_TAB;
+            else if (ev.key == TB_KEY_TAB) event.key = PNTR_APP_KEY_TAB;
+            else if (ev.key == TB_KEY_BACKSPACE || ev.key == TB_KEY_BACKSPACE2) event.key = PNTR_APP_KEY_BACKSPACE;
             // else if (ev.key == TB_KEY_MOUSE_LEFT) event.key = PNTR_APP_KEY_LEFT;
             // else if (ev.key == TB_KEY_MOUSE_RIGHT)
             // else if (ev.key == TB_KEY_MOUSE_MIDDLE)
@@ -145,9 +166,14 @@ bool pntr_app_events(pntr_app* app) {
                 if (ev.ch >= 97 && ev.ch <= 122) {
                     ev.ch -= 32;
                 }
-                event.key = ev.ch;
-                platform->keysEnabled[event.key] = true;
-                pntr_app_process_event(app, &event);
+
+                // ev.ch is a Unicode codepoint, so it has to be checked against the key range
+                // before it's used to index the key state.
+                if (ev.ch >= (uint32_t)PNTR_APP_KEY_FIRST && ev.ch < (uint32_t)PNTR_APP_KEY_LAST) {
+                    event.key = (pntr_app_key)ev.ch;
+                    platform->keysEnabled[event.key] = true;
+                    pntr_app_process_event(app, &event);
+                }
             }
         }
         break;
@@ -162,7 +188,7 @@ bool pntr_app_events(pntr_app* app) {
             // Mouse Wheel
             if (ev.key == TB_KEY_MOUSE_WHEEL_UP || ev.key == TB_KEY_MOUSE_WHEEL_DOWN) {
                 event.type = PNTR_APP_EVENTTYPE_MOUSE_WHEEL;
-                event.mouseWheel = (ev.key == TB_KEY_MOUSE_WHEEL_UP) ? -1 : 1;
+                event.mouseWheel = (ev.key == TB_KEY_MOUSE_WHEEL_UP) ? 1 : -1;
                 pntr_app_process_event(app, &event);
                 break;
             }
@@ -189,7 +215,7 @@ bool pntr_app_events(pntr_app* app) {
         }
         break;
     }
-    #endif
+    #endif  // PNTR_APP_DISABLE_TERMBOX
 
     return true;
 }
@@ -197,7 +223,7 @@ bool pntr_app_events(pntr_app* app) {
 /**
  * Pushes the given image to the screen.
  */
-bool pntr_app_render(pntr_app* app) {
+bool pntr_app_platform_render(pntr_app* app) {
     if (app == NULL || app->screen == NULL) {
         return false;
     }
@@ -206,15 +232,16 @@ bool pntr_app_render(pntr_app* app) {
     (void)platform;
     pntr_image* screen = app->screen;
 
+    const char* characters =
     #ifdef PNTR_APP_CLI_REVERSE_CHARACTERS
-    const char* characters = "$@B%8&WM#*oahkbdpqwmZO0QLCJUYXzcvunxrjft/\\|()1{}[]?-_+~<>i!lI;:,\"^`'. ";
+        "$@B%8&WM#*oahkbdpqwmZO0QLCJUYXzcvunxrjft/\\|()1{}[]?-_+~<>i!lI;:,\"^`'. ";
     #else
-    const char* characters = " .'`^\",:;Il!i><~+_-?][}{1)(|\\/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$";
+        " .'`^\",:;Il!i><~+_-?][}{1)(|\\/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$";
     #endif
 
     int charactersLen = 70;
 
-    // TODO: Scale the image to the size of the terminal?
+    // TODO: Scale the image to the size of the terminal with tb_width() and tb_height()
 
     // Get the greyscale representation of the screen
     unsigned char* grayscaleImage = (unsigned char*)pntr_image_to_pixelformat(screen, NULL, PNTR_PIXELFORMAT_GRAYSCALE);
@@ -224,7 +251,7 @@ bool pntr_app_render(pntr_app* app) {
 
     // Clear the terminal
     #ifdef PNTR_APP_DISABLE_TERMBOX
-        printf("\e[1;1H\e[2J");
+        printf("\n");
     #endif
 
     // Output the characters to the terminal
@@ -256,12 +283,13 @@ bool pntr_app_render(pntr_app* app) {
     return true;
 }
 
-bool pntr_app_init(pntr_app* app) {
+bool pntr_app_platform_init(pntr_app* app) {
     if (app == NULL) {
         return false;
     }
 
     app->platform = pntr_load_memory(sizeof(pntr_app_cli_platform));
+    memset(app->platform, 0, sizeof(pntr_app_cli_platform));
     //pntr_app_cli_platform* platform = (pntr_app_cli_platform*)app->platform;
 
     #ifndef PNTR_APP_DISABLE_TERMBOX
@@ -275,10 +303,13 @@ bool pntr_app_init(pntr_app* app) {
         }
     #endif
 
+    // Random Number Generator
+    pntr_app_random_set_seed(app, (uint64_t)time(NULL));
+
     return true;
 }
 
-void pntr_app_close(pntr_app* app) {
+void pntr_app_platform_close(pntr_app* app) {
     #ifndef PNTR_APP_DISABLE_TERMBOX
         tb_shutdown();
 
@@ -298,42 +329,19 @@ void pntr_app_close(pntr_app* app) {
     app->platform = NULL;
 }
 
-pntr_sound* pntr_load_sound_from_memory(pntr_app_sound_type type, unsigned char* data, unsigned int dataSize) {
-    (void)type;
-    (void)data;
-    (void)dataSize;
-    return NULL;
-}
-
-void pntr_unload_sound(pntr_sound* sound) {
-    (void)sound;
-}
-
-void pntr_play_sound(pntr_sound* sound, bool loop) {
-    (void)sound;
-    (void)loop;
-}
-
-void pntr_stop_sound(pntr_sound* sound) {
-    (void)sound;
-}
-
 bool pntr_app_platform_update_delta_time(pntr_app* app) {
     // TODO: Make CLI delta time get the actual delta time.
+    if (app->fps <= 0) {
+        app->deltaTime = 0.1f;
+        return true;
+    }
+
     app->deltaTime = 1.0f / (float)app->fps;
 
     return true;
 }
 
-PNTR_APP_API void pntr_app_set_title(pntr_app* app, const char* title) {
-    if (app == NULL) {
-        return;
-    }
-
-    app->title = title;
-}
-
-bool _pntr_app_platform_set_size(pntr_app* app, int width, int height) {
+bool pntr_app_platform_set_size(pntr_app* app, int width, int height) {
     (void)width;
     (void)height;
     if (app == NULL || app->platform == NULL) {
@@ -348,13 +356,8 @@ bool _pntr_app_platform_set_size(pntr_app* app, int width, int height) {
     return true;
 }
 
-PNTR_APP_API void pntr_app_set_icon(pntr_app* app, pntr_image* icon) {
-    // Nothing.
-    (void)app;
-    (void)icon;
-}
-
 #ifndef PNTR_APP_LOG
+    #define PNTR_APP_LOG pntr_app_cli_log
     void pntr_app_cli_log(pntr_app_log_type type, const char* message) {
         #ifdef NDEBUG
             if (type == PNTR_APP_LOG_DEBUG) {
@@ -396,5 +399,8 @@ PNTR_APP_API void pntr_app_set_icon(pntr_app* app, pntr_image* icon) {
             break;
         }
     }
-    #define PNTR_APP_LOG pntr_app_cli_log
 #endif
+
+#endif  // PNTR_APP_CLI_IMPLEMENTATION_ONCE
+#endif  // PNTR_APP_IMPLEMENTATION && !PNTR_APP_HEADER_ONLY
+#endif  // PNTR_APP_CLI

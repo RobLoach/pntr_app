@@ -8,10 +8,13 @@
 *       pntr https://github.com/robloach/pntr
 *
 *   CONFIGURATION:
-*       PNTR_APP_RAYLIB
+*       PNTR_APP_CLI
+*       PNTR_APP_ESP32
 *       PNTR_APP_SDL
 *       PNTR_APP_LIBRETRO
-*       PNTR_APP_CLI
+*       PNTR_APP_RAYLIB
+*       PNTR_APP_RGFW
+*       PNTR_APP_WEB
 *
 *   LICENSE: zlib/libpng
 *
@@ -44,22 +47,23 @@
 extern "C" {
 #endif
 
-#ifdef __LIBRETRO__
-    #ifndef PNTR_APP_LIBRETRO
-        #define PNTR_APP_LIBRETRO
-    #endif
-#endif
-
-// pntr configuration
-#if defined(PNTR_APP_SDL) || defined(PNTR_APP_LIBRETRO)
-    #define PNTR_PIXELFORMAT_ARGB
-#endif
+// Platform Detection
+#include "pntr_app_platform.h"
 
 // pntr.h
 #ifndef PNTR_APP_PNTR_H
     #define PNTR_APP_PNTR_H "pntr.h"
 #endif
+#ifdef PNTR_IMPLEMENTATION
+    // The PNTR_IMPLEMENTATION is handled later on in with PNTR_APP_IMPLEMENTATION.
+    #undef PNTR_IMPLEMENTATION
+#endif
 #include PNTR_APP_PNTR_H
+
+#include <stdint.h> // uint64_t
+
+// Random Number Generator
+#include "external/prand.h"
 
 #ifndef PNTR_APP_API
     #define PNTR_APP_API PNTR_API
@@ -236,6 +240,8 @@ typedef enum pntr_app_mouse_button {
     PNTR_APP_MOUSE_BUTTON_LEFT = 1,
     PNTR_APP_MOUSE_BUTTON_RIGHT = 2,
     PNTR_APP_MOUSE_BUTTON_MIDDLE = 3,
+    PNTR_APP_MOUSE_BUTTON_X1 = 4,
+    PNTR_APP_MOUSE_BUTTON_X2 = 5,
     PNTR_APP_MOUSE_BUTTON_LAST
 } pntr_app_mouse_button;
 
@@ -261,7 +267,65 @@ typedef enum pntr_app_event_type {
      *
      * @see pntr_app_event::fileDropped
      */
-    PNTR_APP_EVENTTYPE_FILE_DROPPED
+    PNTR_APP_EVENTTYPE_FILE_DROPPED,
+
+    /**
+     * Evoked when a cheat is entered into, or toggled in, the application.
+     *
+     * @see pntr_app_event::cheat
+     * @see pntr_app_event::cheatIndex
+     * @see pntr_app_event::cheatEnabled
+     * TODO: Add cheat support to CLI, raylib, SDL, web.
+     */
+    PNTR_APP_EVENTTYPE_CHEAT,
+
+    /**
+     * Evoked when the application is requested to save its current state.
+     *
+     * The `pntr_app_event::save` `void*` variable will point to a zeroed memory bucket where the
+     * state is to be written, and `pntr_app_event::save_size` holds its capacity. Set
+     * `pntr_app_event::save_size` to the number of bytes actually written. Left unchanged, the
+     * whole buffer is saved.
+     *
+     * @see pntr_app_event::save
+     * @see pntr_app_set_save_size()
+     * @see pntr_app_event::save_size
+     */
+    PNTR_APP_EVENTTYPE_SAVE,
+
+    /**
+     * The application requests to load the active state from the from the `pntr_app_event::save` variable.
+     *
+     * The `pntr_app_event::save` `void*` variable will point to the memory bucket where the save data is to be loaded from,
+     * and `pntr_app_event::save_size` holds the number of bytes that were saved. States written before the
+     * length was recorded report the whole buffer instead.
+     *
+     * @see pntr_app_event::save
+     * @see pntr_app_event::save_size
+     */
+    PNTR_APP_EVENTTYPE_LOAD,
+
+    /**
+     * Evoked when the application is requested to reset, like pressing the reset button on a console.
+     *
+     * TODO: Add reset support to CLI, raylib, SDL, web.
+     */
+    PNTR_APP_EVENTTYPE_RESET,
+
+    /**
+     * Evoked when all active cheats are to be cleared.
+     *
+     * The frontend will follow up with a `PNTR_APP_EVENTTYPE_CHEAT` event for each cheat that should be re-applied.
+     *
+     * @see PNTR_APP_EVENTTYPE_CHEAT
+     * TODO: Add cheat support to CLI, raylib, SDL, web.
+     */
+    PNTR_APP_EVENTTYPE_CHEAT_RESET,
+
+    /**
+     * The last event type in the list.
+     */
+    PNTR_APP_EVENTTYPE_LAST
 } pntr_app_event_type;
 
 typedef enum pntr_app_sound_type {
@@ -282,43 +346,73 @@ typedef enum pntr_app_log_type {
     PNTR_APP_LOG_ERROR
 } pntr_app_log_type;
 
+typedef struct pntr_app pntr_app;
+
 typedef struct pntr_app_event {
-    /**
-     * The type of the event that has been pushed.
-     */
-    pntr_app_event_type type;
+    pntr_app* app; /** The application associated with the event. */
+    pntr_app_event_type type; /** The type of the event that has been pushed. */
+    pntr_app_key key; /** With `PNTR_APP_EVENTTYPE_KEY_DOWN` or `PNTR_APP_EVENTTYPE_KEY_UP`, will determine the key that was affected. */
 
-    /**
-     * With PNTR_APP_EVENTTYPE_KEY_DOWN or PNTR_APP_EVENTTYPE_KEY_UP, will determine the key that was affected.
-     */
-    pntr_app_key key;
+    // Mouse
+    pntr_app_mouse_button mouseButton; /** `PNTR_APP_EVENTTYPE_MOUSE_BUTTON_DOWN` or `PNTR_APP_EVENTTYPE_MOUSE_BUTTON_UP` */
+    float mouseX;
+    float mouseY;
+    float mouseDeltaX;
+    float mouseDeltaY;
+    int mouseWheel; /** When type is PNTR_APP_EVENTTYPE_MOUSE_WHEEL, mouseWheel will be 1 when the mouse wheel is scrolling up, -1 when scrolling down, and 0 when only scrolling horizontally. */
+    int mouseWheelX; /** When type is PNTR_APP_EVENTTYPE_MOUSE_WHEEL, mouseWheelX will be 1 when the mouse wheel is scrolling right, -1 when scrolling left, and 0 when only scrolling vertically. */
 
-    /**
-     * PNTR_APP_EVENTTYPE_MOUSE_BUTTON_DOWN or PNTR_APP_EVENTTYPE_MOUSE_BUTTON_UP
-     */
-    pntr_app_mouse_button mouseButton;
-    int mouseX;
-    int mouseY;
-    int mouseDeltaX;
-    int mouseDeltaY;
-
-    /**
-     * When type is PNTR_APP_EVENTTYPE_MOUSE_WHEEL, mouseWheel will be -1 when the mouse wheel is scrolling up, and 1 when scrolling down.
-     */
-    int mouseWheel;
-
+    // Gamepad
     pntr_app_gamepad_button gamepadButton;
     int gamepad;
 
     /**
-     * When a file is drag and dropped on the application, this contains the path to the file.
+     * Invoked when a file is drag and dropped on the application, this contains the path to the file.
      *
-     * @see PNTR_APP_EVENTTYPE_DRAG_AND_DROP
+     * @see PNTR_APP_EVENTTYPE_FILE_DROPPED
      */
     const char* fileDropped;
-} pntr_app_event;
 
-typedef struct pntr_app pntr_app;
+    /**
+     * Cheat code that has been entered.
+     *
+     * @see PNTR_APP_EVENTTYPE_CHEAT
+     */
+    const char* cheat;
+
+    /**
+     * The index of the cheat, as identified by the frontend.
+     *
+     * @see PNTR_APP_EVENTTYPE_CHEAT
+     */
+    int cheatIndex;
+
+    /**
+     * Whether the cheat is being enabled, or disabled.
+     *
+     * @see PNTR_APP_EVENTTYPE_CHEAT
+     */
+    bool cheatEnabled;
+
+    /**
+     * The unserialized save data.
+     *
+     * @see PNTR_APP_EVENTTYPE_SAVE
+     * @see PNTR_APP_EVENTTYPE_LOAD
+     */
+    void* save;
+
+    /**
+     * The size of the save data.
+     *
+     * On save, the capacity of the buffer, which the application may lower to the number of bytes it
+     * wrote. On load, the number of bytes available.
+     *
+     * @see PNTR_APP_EVENTTYPE_SAVE
+     * @see PNTR_APP_EVENTTYPE_LOAD
+     */
+    size_t save_size;
+} pntr_app_event;
 
 /**
  * Application definition.
@@ -332,41 +426,90 @@ struct pntr_app {
     void (*close)(pntr_app* app);
     void (*event)(pntr_app* app, pntr_app_event* event);
     int fps;                        // The desired framerate. Use 0 for a variable framerate.
+    int actualFPS;                  // The actual calculated FPS. @see pntr_app_fps()
+    int fpsFrameCount;              // Frame counter for smooth FPS calculation.
+    float fpsTimer;                 // Elapsed time accumulator for FPS calculation.
     void* userData;                 // A pointer to a custom state in memory that is passed across all pntr_app callbacks.
-    pntr_image* screen;
-    void* platform;
-    float deltaTime;
-    unsigned int deltaTimeCounter;
+    pntr_image* screen;             // The screen buffer to render to.
+    void* platform;                 // Custom data that is specific to the platform.
+    float deltaTime;                /** The amount of seconds between the previous frame and the current one. @see pntr_app_delta_time() */
+    unsigned int deltaTimeCounter;  // TODO: Move deltaTimeCounter to pntr_app_web platform data.
 
     // Input state
+
+    // Input edges (the *Pressed and *Released state) are recorded as the events arrive, and
+    // cleared in pntr_app_pre_events(). A press and release that both land between two update()
+    // calls is then reported as both pressed and released for that update, while down is false.
 
     // Keyboard
     bool keysChanged;
     bool keysDown[PNTR_APP_KEY_LAST];
-    bool keysDownLast[PNTR_APP_KEY_LAST];
+    bool keysPressed[PNTR_APP_KEY_LAST];
+    bool keysReleased[PNTR_APP_KEY_LAST];
 
     // Gamepad
-    bool gamepadButtonsChanged;
-    bool gamepadButtonsDown[PNTR_APP_MAX_GAMEPADS][PNTR_APP_GAMEPAD_BUTTON_LAST];
-    bool gamepadButtonsDownLast[PNTR_APP_MAX_GAMEPADS][PNTR_APP_GAMEPAD_BUTTON_LAST];
+    int gamepadButtonState[PNTR_APP_MAX_GAMEPADS];
+    int gamepadButtonPressed[PNTR_APP_MAX_GAMEPADS];
+    int gamepadButtonReleased[PNTR_APP_MAX_GAMEPADS];
 
     // Mouse
-    int mouseX;
-    int mouseY;
-    int mouseDeltaX;
-    int mouseDeltaY;
+    float mouseX;
+    float mouseY;
+    float mouseDeltaX;
+    float mouseDeltaY;
     int mouseWheel;
+    int mouseWheelX;
     bool mouseWheelChanged;
+    bool mouseChanged;
     bool mouseButtonsDown[PNTR_APP_MOUSE_BUTTON_LAST];
-    bool mouseButtonsDownLast[PNTR_APP_MOUSE_BUTTON_LAST];
+    bool mouseButtonsPressed[PNTR_APP_MOUSE_BUTTON_LAST];
+    bool mouseButtonsReleased[PNTR_APP_MOUSE_BUTTON_LAST];
     bool mouseButtonsChanged;
 
     // Command Line Arguments
-    int argc;
-    char** argv;
-    void* argFileData;
-    unsigned int argFileDataSize;
-    bool argFileDataUnloadOnExit;
+    const char* argFile; /** The first argument passed to the command line argument. @see pntr_app_load_arg_file() */
+    void* argFileData; /** The file data from argFile. @see pntr_app_load_arg_file() */
+    unsigned int argFileDataSize; /** The file size of the argFile. @see pntr_app_load_arg_file() */
+    bool argFileDataDoNotUnload; /** When true, will indicate that argFile should NOT be unloaded on exit. @see pntr_app_load_arg_file() */
+
+    /**
+     * Random Number Generator
+     *
+     * @see pntr_app_random()
+     * @see pntr_app_random_float()
+     * @see pntr_app_random_seed()
+     */
+    prand_t prand;
+
+    /**
+     * The managed clipboard data.
+     *
+     * @see pntr_app_set_clipboard()
+     * @see pntr_app_clipboard()
+     */
+    char* clipboard;
+
+    /**
+     * The audio system user data, if needed.
+     */
+    void* audioData;
+
+    /**
+     * A list of valid extensions that can be loaded with the application, seperated by a |.
+     *
+     * Example: txt|md
+     *
+     * Can be NULL.
+     */
+    const char* extensions;
+
+    /**
+     * The size of the save state buffer, in bytes. 0 uses PNTR_APP_SAVE_SIZE.
+     *
+     * @see pntr_app_set_save_size()
+     * @see pntr_app_save_size()
+     */
+    size_t saveSize;
 };
 
 typedef void pntr_sound;
@@ -385,7 +528,7 @@ PNTR_APP_API pntr_sound* pntr_load_sound(const char* fileName);
  *
  * Will take ownership of the data and clear it when the sound is unloaded.
  *
- * @param type The type of sound that we'll be loading (PNTR_APP_SOUND_TYPE_WAV, PNTR_APP_SOUND_TYPE_WAV, etc).
+ * @param type The type of sound that we'll be loading (PNTR_APP_SOUND_TYPE_WAV, PNTR_APP_SOUND_TYPE_OGG, etc).
  * @param data The file data.
  * @param dataSize The size of the data in memory.
  *
@@ -405,7 +548,7 @@ PNTR_APP_API void pntr_unload_sound(pntr_sound* sound);
 /**
  * Play the given sound.
  *
- * TODO: Sounds: Add volume
+ * @see pntr_set_volume()
  *
  * @param sound The sound to play.
  * @param loop Whether or not to loop back to the beginning when the sound finishes.
@@ -418,6 +561,22 @@ PNTR_APP_API void pntr_play_sound(pntr_sound* sound, bool loop);
  * @param sound The sound to stop playing.
  */
 PNTR_APP_API void pntr_stop_sound(pntr_sound* sound);
+
+/**
+ * Sets the volume, or loudness, of the given sound.
+ *
+ * @param sound The sound to change the volume for.
+ * @param volume The sound from 0.0f to 1.0f.
+ */
+PNTR_APP_API void pntr_set_volume(pntr_sound* sound, float volume);
+
+/**
+ * Get whether or not the given sound is actively playing.
+ *
+ * @param sound The sound to check if playing.
+ * @return True if the sound is actively playing, false otherwise.
+ */
+PNTR_APP_API bool pntr_sound_playing(pntr_sound* sound);
 
 /**
  * Get the sound type of the given file from its file path.
@@ -454,14 +613,29 @@ PNTR_APP_API int pntr_app_height(pntr_app* app);
 PNTR_APP_API float pntr_app_delta_time(pntr_app* app);
 
 /**
- * Get a random value between min and max (both included)
+ * Get the current actual FPS.
+ */
+PNTR_APP_API int pntr_app_fps(pntr_app* app);
+
+/**
+ * Get a random value between min and max.
  *
  * @param min The minimum value.
  * @param max The maximum value.
  *
- * @return A random integer between the min and max values.
+ * @return A random integer between the min and max.
  */
-PNTR_APP_API int pntr_app_random(int min, int max);
+PNTR_APP_API int pntr_app_random(pntr_app* app, int min, int max);
+
+/**
+ * Get a random float value between min and max.
+ *
+ * @param min The minimum value.
+ * @param max The maximum value.
+ *
+ * @return A random floatvalue between the min and max.
+ */
+PNTR_APP_API float pntr_app_random_float(pntr_app* app, float min, float max);
 
 /**
  * Sets the random number generator seed.
@@ -470,21 +644,38 @@ PNTR_APP_API int pntr_app_random(int min, int max);
  *
  * @param seed The seed to use for the random number generator. If set to 0, will let the platform decide which seed to use.
  */
-PNTR_APP_API void pntr_app_random_seed(unsigned int seed);
+PNTR_APP_API void pntr_app_random_set_seed(pntr_app* app, uint64_t seed);
+
+/**
+ * Get the currently active random number generator seed.
+ */
+PNTR_APP_API uint64_t pntr_app_random_seed(pntr_app* app);
+
+/**
+ * Lets the compiler check a printf-style format string against its arguments.
+ */
+#ifndef PNTR_APP_PRINTF_FORMAT
+    #if defined(__GNUC__) || defined(__clang__)
+        #define PNTR_APP_PRINTF_FORMAT(formatIndex, argsIndex) __attribute__((format(printf, formatIndex, argsIndex)))
+    #else
+        #define PNTR_APP_PRINTF_FORMAT(formatIndex, argsIndex)
+    #endif
+#endif
 
 /**
  * Log a message.
  *
- * @param type The type of message to be logged. PNTR_APP_LOG_INFO, PNTR_APP_LOG_WARNING, PNTR_APP_LOG_ERROR, etc.
- * @param message The message to display in the log.
- * @param ... (optional) A list of printf-style arguments to pass into the message.
+ * With PNTR_ENABLE_VARGS defined, the message is a printf-style format, followed by its arguments,
+ * up to PNTR_APP_LOG_STRING_LENGTH (256) characters. Without it, the message is logged as it is.
+ * Log text that isn't part of the program, like a file name, with "%s" rather than as the message.
+ *
+ * @param type The type of message to be logged, like PNTR_APP_LOG_INFO, PNTR_APP_LOG_WARNING or PNTR_APP_LOG_ERROR.
+ * @param message The message, or its printf-style format.
+ * @param ... The arguments for the format.
  *
  * @see pntr_app_log_type
- * @see PNTR_APP_LOG_INFO
- * @see PNTR_APP_LOG_WARNING
- * @see PNTR_APP_LOG_ERROR
  */
-PNTR_APP_API void pntr_app_log(pntr_app_log_type type, const char* message, ...);
+PNTR_APP_API void pntr_app_log(pntr_app_log_type type, const char* message, ...) PNTR_APP_PRINTF_FORMAT(2, 3);
 PNTR_APP_API bool pntr_app_key_pressed(pntr_app* app, pntr_app_key key);
 PNTR_APP_API bool pntr_app_key_down(pntr_app* app, pntr_app_key key);
 PNTR_APP_API bool pntr_app_key_released(pntr_app* app, pntr_app_key key);
@@ -492,15 +683,18 @@ PNTR_APP_API bool pntr_app_key_up(pntr_app* app, pntr_app_key key);
 PNTR_APP_API bool pntr_app_gamepad_button_pressed(pntr_app* app, int gamepad, pntr_app_gamepad_button key);
 PNTR_APP_API bool pntr_app_gamepad_button_down(pntr_app* app, int gamepad, pntr_app_gamepad_button key);
 PNTR_APP_API bool pntr_app_gamepad_button_released(pntr_app* app, int gamepad, pntr_app_gamepad_button key);
-PNTR_APP_API bool pntr_app_gamepad_button_up(pntr_app* app, int gamepad, pntr_app_gamepad_button key);
-PNTR_APP_API int pntr_app_mouse_x(pntr_app* app);
-PNTR_APP_API int pntr_app_mouse_y(pntr_app* app);
-PNTR_APP_API int pntr_app_mouse_delta_x(pntr_app* app);
-PNTR_APP_API int pntr_app_mouse_delta_y(pntr_app* app);
+PNTR_APP_API float pntr_app_mouse_x(pntr_app* app);
+PNTR_APP_API float pntr_app_mouse_y(pntr_app* app);
+PNTR_APP_API float pntr_app_mouse_delta_x(pntr_app* app);
+PNTR_APP_API float pntr_app_mouse_delta_y(pntr_app* app);
+PNTR_APP_API int pntr_app_mouse_wheel(pntr_app* app);
+PNTR_APP_API int pntr_app_mouse_wheel_x(pntr_app* app);
 PNTR_APP_API bool pntr_app_mouse_button_pressed(pntr_app* app, pntr_app_mouse_button button);
 PNTR_APP_API bool pntr_app_mouse_button_down(pntr_app* app, pntr_app_mouse_button button);
 PNTR_APP_API bool pntr_app_mouse_button_released(pntr_app* app, pntr_app_mouse_button button);
 PNTR_APP_API bool pntr_app_mouse_button_up(pntr_app* app, pntr_app_mouse_button button);
+PNTR_APP_API bool pntr_app_show_mouse(pntr_app* app, bool toggle);
+
 PNTR_APP_API void pntr_app_set_title(pntr_app* app, const char* title);
 PNTR_APP_API const char* pntr_app_title(pntr_app* app);
 PNTR_APP_API bool pntr_app_set_size(pntr_app* app, int width, int height);
@@ -514,25 +708,189 @@ PNTR_APP_API bool pntr_app_set_size(pntr_app* app, int width, int height);
 PNTR_APP_API void pntr_app_set_icon(pntr_app* app, pntr_image* icon);
 
 /**
- * When the application is passed a file to load, this will retrieve the file argument's file data.
+ * When the application is passed a file to load through as a command line argument, this function will retrieve the associated file data.
  *
- * @note This function can only be called during or after \c init().
+ * @note This function can only be called during or after `init()`.
  *
  * @param app The application to act on.
  * @param size A pointer to an unsigned int that will represent the size in bytes of the memory buffer.
  *
- * @return A memory buffer for the file data that was passed in. This must be cleared with pntr_unload_file() afterwards.
+ * @return A memory buffer for the file data that was passed in. The returned memory buffer must be manually cleared with pntr_unload_file() after use.
  */
 PNTR_APP_API void* pntr_app_load_arg_file(pntr_app* app, unsigned int* size);
 
 /**
+ * Set the clipboard text.
+ *
+ * @param app The application to act on.
+ * @param text The text to set to the clipboard.
+ * @param len The length of the text. Provide 0 if you're using a null-terminated string.
+ */
+PNTR_APP_API void pntr_app_set_clipboard(pntr_app* app, const char* text, int len);
+
+/**
+ * Get the clipboard text.
+ * @param app The application to act on.
+ *
+ * @return The clipboard text.
+ */
+PNTR_APP_API const char* pntr_app_clipboard(pntr_app* app);
+
+/**
+ * Set the size of the buffer handed to PNTR_APP_EVENTTYPE_SAVE.
+ *
+ * Only used on platforms with PNTR_APP_FEATURE_SAVE_LOAD. Defaults to PNTR_APP_SAVE_SIZE (4096).
+ *
+ * libretro frontends ask for the state size once content is loaded and expect it to stay the
+ * same while it runs, so set it from the init callback and leave it alone afterwards. libretro
+ * states start with a PNTR_APP_SAVE_HEADER_SIZE (8) byte header recording the length; older
+ * states without it are still loaded, as the whole buffer.
+ *
+ * @param app The application to act on.
+ * @param size The size of the save buffer in bytes. Use 0 to go back to PNTR_APP_SAVE_SIZE.
+ *
+ * @see pntr_app_save_size()
+ */
+PNTR_APP_API void pntr_app_set_save_size(pntr_app* app, size_t size);
+
+/**
+ * Get the size of the buffer handed to PNTR_APP_EVENTTYPE_SAVE.
+ *
+ * @param app The application to act on. May be NULL, which reports PNTR_APP_SAVE_SIZE.
+ *
+ * @return The size of the save buffer in bytes.
+ *
+ * @see pntr_app_set_save_size()
+ */
+PNTR_APP_API size_t pntr_app_save_size(pntr_app* app);
+
+/**
+ * A feature that a platform may or may not support.
+ *
+ * @see pntr_app_has_feature()
+ */
+typedef enum pntr_app_feature {
+    PNTR_APP_FEATURE_KEYBOARD = 0, /** Keyboard input, reported through PNTR_APP_EVENTTYPE_KEY_DOWN and friends. */
+    PNTR_APP_FEATURE_MOUSE, /** Mouse or pointer input, including position, buttons and the wheel. */
+    PNTR_APP_FEATURE_GAMEPAD, /** Gamepad button input. */
+    PNTR_APP_FEATURE_SOUND, /** Loading and playing sounds. */
+    PNTR_APP_FEATURE_VOLUME, /** Changing the volume of a playing sound. */
+    PNTR_APP_FEATURE_CLIPBOARD, /** Getting and setting the clipboard text. */
+    PNTR_APP_FEATURE_TITLE, /** Setting the window title. */
+    PNTR_APP_FEATURE_ICON, /** Setting the window icon. */
+    PNTR_APP_FEATURE_CURSOR, /** Showing and hiding the mouse cursor. */
+    PNTR_APP_FEATURE_FILE_DROPPED, /** Drag and dropping a file onto the application. */
+    PNTR_APP_FEATURE_SAVE_LOAD, /** Saving and loading state, through PNTR_APP_EVENTTYPE_SAVE and PNTR_APP_EVENTTYPE_LOAD. */
+    PNTR_APP_FEATURE_CHEAT, /** Cheat codes, through PNTR_APP_EVENTTYPE_CHEAT. */
+    PNTR_APP_FEATURE_LAST
+} pntr_app_feature;
+
+/**
+ * Find out whether the platform being built for supports the given feature.
+ *
+ * Unsupported features aren't errors: pntr_play_sound() on a platform with no sound does
+ * nothing, and pntr_app_clipboard() returns NULL. This tells the two apart, so an application
+ * can hide a feature rather than appear broken. The answer is fixed at compile time for the
+ * platform, so it's safe to call before pntr_app_init().
+ *
+ * @param app The application to act on. May be NULL, as the answer doesn't depend on it.
+ * @param feature The feature to check for.
+ *
+ * @return True when the platform implements the feature, false otherwise.
+ */
+PNTR_APP_API bool pntr_app_has_feature(pntr_app* app, pntr_app_feature feature);
+
+/**
+ * Find the key with the given name, ignoring case.
+ *
+ * A single character is its own key, like "a", "5" or "/". Other keys have names like "space",
+ * "enter", "esc", "left", "pageup", "f1" to "f25", "shift", "ctrl", "alt", "super", and "rshift",
+ * "rctrl", "ralt" and "rsuper" for the ones on the right.
+ *
+ * @param name The name of the key.
+ *
+ * @return The key, or PNTR_APP_KEY_INVALID if there's no key with that name.
+ */
+PNTR_APP_API pntr_app_key pntr_app_key_from_name(const char* name);
+
+/**
+ * Find the gamepad button with the given name, ignoring case.
+ *
+ * @param name One of up, right, down, left, a, b, x, y, lb, lt, rb, rt, select, menu, start, l3 or r3.
+ *
+ * @return The button, or PNTR_APP_GAMEPAD_BUTTON_UNKNOWN if there's no button with that name.
+ */
+PNTR_APP_API pntr_app_gamepad_button pntr_app_gamepad_button_from_name(const char* name);
+
+/**
+ * Find the mouse button with the given name, ignoring case.
+ *
+ * @param name One of left, right, middle, x1 or x2.
+ *
+ * @return The button, or PNTR_APP_MOUSE_BUTTON_UNKNOWN if there's no button with that name.
+ */
+PNTR_APP_API pntr_app_mouse_button pntr_app_mouse_button_from_name(const char* name);
+
+/**
+ * Work out where a screen should be drawn inside a surface, keeping its aspect ratio.
+ *
+ * The screen is scaled up as far as it will go and centered, which leaves equal bars on either
+ * the top and bottom, or the left and right. Platforms use this to place the backbuffer in a
+ * resizable window, and then pntr_app_unproject_mouse() to turn a position in that window back
+ * into a position on the screen.
+ *
+ * @param screenWidth The width of the screen being displayed.
+ * @param screenHeight The height of the screen being displayed.
+ * @param surfaceWidth The width of the surface to display it in, like the window.
+ * @param surfaceHeight The height of the surface to display it in.
+ * @param outX Set to the left edge of the destination, in surface coordinates. Optional.
+ * @param outY Set to the top edge of the destination. Optional.
+ * @param outWidth Set to the width of the destination. Optional.
+ * @param outHeight Set to the height of the destination. Optional.
+ *
+ * @return True when a destination was calculated, false when any of the sizes were invalid.
+ */
+PNTR_APP_API bool pntr_app_letterbox(int screenWidth, int screenHeight, int surfaceWidth, int surfaceHeight, float* outX, float* outY, float* outWidth, float* outHeight);
+
+/**
+ * Convert a position on the surface into a position on the screen.
+ *
+ * Takes the destination rectangle that pntr_app_letterbox() calculated. A position outside of
+ * that rectangle is clamped to the edge of the screen, so that a click on a letterbox bar lands
+ * on the nearest pixel rather than off the screen.
+ *
+ * @param screenWidth The width of the screen being displayed.
+ * @param screenHeight The height of the screen being displayed.
+ * @param destX The left edge of the destination, from pntr_app_letterbox().
+ * @param destY The top edge of the destination.
+ * @param destWidth The width of the destination.
+ * @param destHeight The height of the destination.
+ * @param x In: the position on the surface. Out: the position on the screen.
+ * @param y In: the position on the surface. Out: the position on the screen.
+ *
+ * @return True when the position was converted, false when the destination or output was invalid.
+ */
+PNTR_APP_API bool pntr_app_unproject_mouse(int screenWidth, int screenHeight, float destX, float destY, float destWidth, float destHeight, float* x, float* y);
+
+/**
  * Platform callback to initialize the platform.
+ *
+ * @param app The application to initialize.
+ * @param argc The number of command line arguments passed in.
+ * @param argv The arguments passed in through the command line.
  *
  * @return True if initialization was successful, false otherwise.
  *
  * @internal
  */
-bool pntr_app_init(pntr_app* app);
+PNTR_APP_API bool pntr_app_init(pntr_app* app, int argc, char* argv[]);
+
+/**
+ * Initialize the platform.
+ *
+ * @internal
+ */
+PNTR_APP_API bool pntr_app_platform_init(pntr_app* app);
 
 /**
  * Platform callback to invoke all events for the platform.
@@ -541,9 +899,17 @@ bool pntr_app_init(pntr_app* app);
  *
  * @internal
  */
-bool pntr_app_events(pntr_app* app);
-void pntr_app_pre_events(pntr_app* app);
-void pntr_app_process_event(pntr_app* app, pntr_app_event* event);
+PNTR_APP_API bool pntr_app_platform_events(pntr_app* app);
+
+/**
+ * @internal
+ */
+PNTR_APP_API void pntr_app_pre_events(pntr_app* app);
+
+/**
+ * @internal
+ */
+PNTR_APP_API void pntr_app_process_event(pntr_app* app, pntr_app_event* event);
 
 /**
  * Platform callback to render to the screen.
@@ -552,15 +918,21 @@ void pntr_app_process_event(pntr_app* app, pntr_app_event* event);
  *
  * @internal
  */
-bool pntr_app_render(pntr_app* app);
+PNTR_APP_API bool pntr_app_platform_render(pntr_app* app);
+
+/**
+ * Close the application.
+ *
+ * @internal
+ */
+PNTR_APP_API void pntr_app_close(pntr_app* app);
 
 /**
  * Platform callback to close the application.
  *
  * @internal
  */
-void pntr_app_close(pntr_app* app);
-
+PNTR_APP_API void pntr_app_platform_close(pntr_app* app);
 
 /**
  * Asks the platform to update the delta time, and indicates if it's time to run an update.
@@ -569,8 +941,75 @@ void pntr_app_close(pntr_app* app);
  *
  * @internal
  */
-bool pntr_app_platform_update_delta_time(pntr_app* app);
-bool _pntr_app_platform_set_size(pntr_app* app, int width, int height);
+PNTR_APP_API bool pntr_app_platform_update_delta_time(pntr_app* app);
+
+/**
+ * @internal
+ */
+PNTR_APP_API bool pntr_app_platform_set_size(pntr_app* app, int width, int height);
+
+/**
+ * The same as pntr_app_log(), which now takes printf-style arguments itself.
+ *
+ * @deprecated Use pntr_app_log().
+ */
+#define pntr_app_log_ex pntr_app_log
+
+/**
+ * Updates the internal FPS counter.
+ *
+ * @see pntr_app_fps()
+ * @internal
+ */
+PNTR_APP_API void pntr_app_update_fps(pntr_app* app);
+
+/**
+ * Manually save/load the data.
+ *
+ * @return True when the file was written or read, false otherwise.
+ *
+ * @internal
+ */
+PNTR_APP_API bool pntr_app_manual_save_load_data(pntr_app* app, pntr_app_event* event, const char* fileName);
+
+/**
+ * The size of the header written by pntr_app_save_header_write(): the "PNTR" magic, then the
+ * payload length as a little-endian uint32.
+ */
+#define PNTR_APP_SAVE_HEADER_SIZE 8
+
+/**
+ * Write a save state header recording the length of the payload that follows it.
+ *
+ * @param data Where to write the header. Must have room for PNTR_APP_SAVE_HEADER_SIZE bytes.
+ * @param length The number of payload bytes that follow the header.
+ *
+ * @internal
+ */
+PNTR_APP_API void pntr_app_save_header_write(void* data, uint32_t length);
+
+/**
+ * Read a save state header written by pntr_app_save_header_write().
+ *
+ * @param data The save state, starting with the header.
+ * @param size The size of the save state, including the header.
+ * @param length Set to the payload length when a valid header was found.
+ *
+ * @return True when the magic is there and the length fits in the state, false otherwise.
+ *
+ * @internal
+ */
+PNTR_APP_API bool pntr_app_save_header_read(const void* data, size_t size, size_t* length);
+
+#define PNTR_APP_HEADER_ONLY
+#include "pntr_app_cli.h"
+#include "pntr_app_esp32.h"
+#include "pntr_app_libretro.h"
+#include "pntr_app_raylib.h"
+#include "pntr_app_rgfw.h"
+#include "pntr_app_sdl.h"
+#include "pntr_app_web.h"
+#undef PNTR_APP_HEADER_ONLY
 
 #ifdef __cplusplus
 }
@@ -581,6 +1020,40 @@ bool _pntr_app_platform_set_size(pntr_app* app, int width, int height);
 #ifdef PNTR_APP_IMPLEMENTATION
 #ifndef PNTR_APP_IMPLEMENTATION_ONCE
 #define PNTR_APP_IMPLEMENTATION_ONCE
+
+#ifndef PNTR_APP_SAVE_SIZE
+    #define PNTR_APP_SAVE_SIZE 4096
+#endif
+
+#ifndef PNTR_APP_SAVE_FILENAME
+    #define PNTR_APP_SAVE_FILENAME "pntr_app.save"
+#endif
+
+#ifndef PNTR_APP_SARGS_MAX_ARGS
+/**
+ * How many command line arguments to make room for. Use 0 for the sokol_args default.
+ */
+#define PNTR_APP_SARGS_MAX_ARGS 0
+#endif
+
+#ifndef PNTR_APP_SARGS_BUF_SIZE
+/**
+ * The size of the command line argument buffer. Use 0 for the sokol_args default of 16KB.
+ *
+ * Worth lowering on memory constrained platforms.
+ */
+#define PNTR_APP_SARGS_BUF_SIZE 0
+#endif
+
+// Sokol Args
+#define SOKOL_ASSERT(c) (void)(c)
+#ifndef PNTR_APP_NO_SOKOL_ARGS_IMPL
+#define SOKOL_ARGS_IMPL
+#endif  // PNTR_APP_NO_SOKOL_ARGS_IMPL
+#ifndef PNTR_APP_SOKOL_ARGS_H
+#define PNTR_APP_SOKOL_ARGS_H "external/sokol_args.h"
+#endif  // PNTR_APP_SOKOL_ARGS_H
+#include PNTR_APP_SOKOL_ARGS_H
 
 #ifndef PNTR_APP_MAIN
 /**
@@ -607,48 +1080,58 @@ extern "C" {
 
 pntr_app PNTR_APP_MAIN(int argc, char* argv[]);
 
-// Platform
-#if defined(PNTR_APP_SDL)
-    #include "pntr_app_sdl.h"
-#elif defined(PNTR_APP_RAYLIB)
-    #include "pntr_app_raylib.h"
-#elif defined(PNTR_APP_LIBRETRO)
-    #include "pntr_app_libretro.h"
-#elif defined(PNTR_APP_WEB)
-    #include "pntr_app_web.h"
-#elif defined(PNTR_APP_CLI)
-    #include "pntr_app_cli.h"
-#else
-    #error "[pntr_app] No target found. Define PNTR_APP_SDL, PNTR_APP_CLI, PNTR_APP_RAYLIB, or PNTR_APP_LIBRETRO."
-#endif
+#include "pntr_app_cli.h"
+#include "pntr_app_esp32.h"
+#include "pntr_app_libretro.h"
+#include "pntr_app_raylib.h"
+#include "pntr_app_rgfw.h"
+#include "pntr_app_sdl.h"
+#include "pntr_app_web.h"
 
 #ifdef __cplusplus
 }
 #endif
 
 #define PNTR_IMPLEMENTATION
-#ifndef PNTR_APP_PNTR_H
-#define PNTR_APP_PNTR_H "pntr.h"
-#endif
 #include PNTR_APP_PNTR_H
-
-#ifdef PNTR_ENABLE_VARGS
-    #include <stdarg.h> // va_list(), va_start(), va_arg(), va_end()
-    #include <stdio.h> // vsprintf()
-#endif
 
 #ifndef PNTR_APP_LOG
     #include <stdio.h> // printf(), sprintf()
 #endif
 
+// prand: Pseudo Random Number Generator
+#define PRAND_IMPLEMENTATION
+#include "external/prand.h"
+
+#define PICO_B64_IMPLEMENTATION
+#define PICO_B64_ISALNUM(c) (((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')))
+#define PICO_B64_FLOOR(x) PNTR_FLOORF((float)x)
+#define PICO_B64_CEIL(x) PNTR_CEILF((float)x)
+#include "external/pico_b64.h"
+
+/**
+ * Retrieve a bit flag for the given button.
+ */
+#define PNTR_APP_GAMEPAD_BUTTON_FLAG(button) (1 << (button))
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 
+PNTR_APP_API void pntr_app_update_fps(pntr_app* app) {
+    app->fpsFrameCount++;
+    app->fpsTimer += app->deltaTime;
+    if (app->fpsTimer >= 1.0f) {
+        app->actualFPS = app->fpsFrameCount;
+        app->fpsFrameCount = 0;
+        app->fpsTimer -= 1.0f;
+    }
+}
+
 // Whether or not the application uses int main().
 #ifndef PNTR_APP_NO_ENTRY
 
-#ifdef EMSCRIPTEN
+#ifdef __EMSCRIPTEN__
 #ifndef PNTR_APP_EMSCRIPTEN_H
 #define PNTR_APP_EMSCRIPTEN_H <emscripten/emscripten.h>
 #endif  // PNTR_APP_EMSCRIPTEN_H
@@ -665,29 +1148,34 @@ void pntr_app_emscripten_update_loop(void* application) {
 
     pntr_app* app = (pntr_app*)application;
 
-    // Poll Events
-    pntr_app_pre_events(app);
-    if (!pntr_app_events(app)) {
-        emscripten_cancel_main_loop();
-        return;
-    }
-
-    // Check the update function.
-    if (app->update == NULL) {
+    // Poll Events. Only gamepads are polled here; the browser delivers keyboard and mouse
+    // events asynchronously through the callbacks registered in pntr_app_platform_init().
+    if (!pntr_app_platform_events(app)) {
         emscripten_cancel_main_loop();
         return;
     }
 
     // Run the update function.
     if (pntr_app_platform_update_delta_time(app)) {
-        if (app->update(app, app->screen) == false) {
-            emscripten_cancel_main_loop();
-            return;
+        if (app->update != NULL) {
+            pntr_app_update_fps(app);
+            if (!app->update(app, app->screen)) {
+                emscripten_cancel_main_loop();
+                return;
+            }
         }
+
+        // Clear the input edges for the next frame, now that update() has had a chance to see
+        // them. The browser delivers its input events between frames, so clearing at the top of
+        // the loop would wipe the presses and releases update() hasn't seen yet.
+        //
+        // This has to stay inside the delta time check: on the frames it skips, update() never
+        // ran, so rolling over would discard an edge the application hasn't seen yet.
+        pntr_app_pre_events(app);
     }
 
     // Render
-    if (!pntr_app_render(app)) {
+    if (!pntr_app_platform_render(app)) {
         emscripten_cancel_main_loop();
     }
 }
@@ -701,89 +1189,209 @@ void pntr_app_emscripten_update_loop(void* application) {
  * @see PNTR_APP_MAIN
  */
 int main(int argc, char* argv[]) {
-    pntr_app app = PNTR_APP_MAIN(argc, argv);
+    #ifdef __EMSCRIPTEN__
+        // emscripten_set_main_loop_arg() below unwinds this stack frame in order to return
+        // control to the browser, so the application can't live on the stack. The loop keeps
+        // using this pointer for the lifetime of the page.
+        static pntr_app app;
+    #else
+        pntr_app app;
+    #endif
 
-    app.argc = argc;
-    app.argv = argv;
+    app = PNTR_APP_MAIN(argc, argv);
 
-    app.screen = pntr_gen_image_color(app.width, app.height, PNTR_BLACK);
-    if (app.screen == NULL) {
-        app.init = NULL;
-        app.update = NULL;
-        app.close = NULL;
-    }
-    else if (pntr_app_init(&app) == false) {
-        pntr_unload_image(app.screen);
+    if (!pntr_app_init(&app, argc, argv)) {
         return 1;
     }
 
-    pntr_app_random_seed(0);
-
-    // Call the init callback.
-    if (app.init != NULL) {
-        // Check if initialization worked.
-        if (app.init(&app) == false) {
-            // Skip calling the other callbacks if it failed.
-            app.update = NULL;
-            app.close = NULL;
-        }
-    }
-
-    // Start the update loop
-    if (app.update != NULL) {
-        #if defined(EMSCRIPTEN)
-            // Set up the main loop.
-            emscripten_set_main_loop_arg(pntr_app_emscripten_update_loop, &app, 0, 1);
-        #else
-            // Continue running when update returns TRUE.
-            do {
-                // Events
+    #ifdef __EMSCRIPTEN__
+        // Set up the main loop. This does not return, so pntr_app_close() below is only
+        // reached on the other platforms.
+        emscripten_set_main_loop_arg(pntr_app_emscripten_update_loop, &app, 0, 1);
+    #else
+        bool updated = true;
+        do {
+            // Events. Only roll the input state over once update() has seen it, otherwise the
+            // passes that skip update() would hide edges like pntr_app_key_pressed().
+            if (updated) {
                 pntr_app_pre_events(&app);
-                if (!pntr_app_events(&app)) {
+            }
+            if (!pntr_app_platform_events(&app)) {
+                break;
+            }
+
+            // Wait for the next frame, rather than spinning the CPU, when it's not time to update.
+            updated = pntr_app_platform_update_delta_time(&app);
+            if (!updated) {
+                #ifdef PNTR_APP_WAIT
+                    PNTR_APP_WAIT(&app);
+                #endif
+                continue;
+            }
+
+            // Update callback
+            if (app.update != NULL) {
+                pntr_app_update_fps(&app);
+                if (!app.update(&app, app.screen)) {
                     break;
                 }
+            }
 
-                // Update
-                if (pntr_app_platform_update_delta_time(&app)) {
-                    if (!app.update(&app, app.screen)) {
-                        break;
-                    }
-                }
-
-                // Render
-                if (!pntr_app_render(&app)) {
-                    break;
-                }
-            } while(true);
-        #endif
-    }
-
-    // Tell the application to close.
-    if (app.close != NULL) {
-        app.close(&app);
-    }
+            // Render
+            if (!pntr_app_platform_render(&app)) {
+                break;
+            }
+        } while(true);
+    #endif
 
     // Tell the platform to close.
     pntr_app_close(&app);
 
-    // Unload any other associated memory
-    pntr_unload_image(app.screen);
-    if (app.argFileDataUnloadOnExit) {
-        pntr_unload_memory(app.argFileData);
-        app.argFileData = NULL;
-    }
-
-    // Return an error state if update was nullified.
-    return (app.update == NULL) ? 1 : 0;
+    return 0;
 }
 #endif  // PNTR_APP_NO_ENTRY
 
+static void* pntr_app_sokol_args_alloc(size_t size, void* user_data) {
+    (void)user_data;
+    return pntr_load_memory(size);
+}
+
+static void pntr_app_sokol_args_free(void* ptr, void* user_data) {
+    (void)user_data;
+    pntr_unload_memory(ptr);
+}
+
+PNTR_APP_API bool pntr_app_init(pntr_app* app, int argc, char* argv[]) {
+    if (app == NULL) {
+        return false;
+    }
+
+    // Parse the command line arguments.
+    sargs_desc desc;
+    desc.argc = argc,
+    desc.argv = argv,
+    desc.max_args = PNTR_APP_SARGS_MAX_ARGS;
+    desc.buf_size = PNTR_APP_SARGS_BUF_SIZE;
+    desc.allocator.alloc_fn = pntr_app_sokol_args_alloc;
+    desc.allocator.free_fn = pntr_app_sokol_args_free;
+    sargs_setup(&desc);
+
+    // Search for the file provided.
+    if (sargs_isvalid()) {
+        for (int i = 0; i < sargs_num_args(); i++) {
+            // The provided file is found as having an empty value.
+            const char* value = sargs_value_at(i);
+            if (value[0] == '\0') {
+                const char* key = sargs_key_at(i);
+                // Make sure it's not a flag.
+                if (key != NULL && key[0] != '\0' && key[0] != '-') {
+                    app->argFile = key;
+                    break;
+                }
+            }
+        }
+    }
+
+    // Initialize defaults.
+    if (app->width <= 0) {
+        app->width = 640;
+    }
+
+    if (app->height <= 0) {
+        app->height = 360;
+    }
+
+    // Create the screen.
+    app->screen = pntr_gen_image_color(app->width, app->height, PNTR_BLACK);
+    if (app->screen == NULL) {
+        sargs_shutdown();
+        return false;
+    }
+
+    // Initialize the random number generator.
+    pntr_app_random_set_seed(app, 0);
+
+    // Initialize the platform.
+    if (!pntr_app_platform_init(app)) {
+        pntr_unload_image(app->screen);
+        sargs_shutdown();
+        return false;
+    }
+
+    // Initialize the audio system.
+    #ifdef PNTR_APP_INIT_AUDIO
+        PNTR_APP_INIT_AUDIO(app);
+    #endif
+
+    // Call the init callback.
+    if (app->init != NULL) {
+        // Check if initialization worked.
+        if (!app->init(app)) {
+            // Tear the platform and audio system back down, otherwise the window, renderer,
+            // textures and gamepad handles it opened are all leaked.
+            #ifdef PNTR_APP_CLOSE_AUDIO
+                PNTR_APP_CLOSE_AUDIO(app);
+            #endif
+            pntr_unload_image(app->screen);
+            app->screen = NULL;
+            sargs_shutdown();
+
+            // Some platforms free the app when closing, so it must be last.
+            pntr_app_platform_close(app);
+            return false;
+        }
+    }
+
+    return true;
+}
+
+PNTR_APP_API void pntr_app_close(pntr_app* app) {
+    if (app == NULL) {
+        return;
+    }
+
+    // Tell the application to close.
+    if (app->close != NULL) {
+        app->close(app);
+    }
+
+    #ifdef PNTR_APP_CLOSE_AUDIO
+    PNTR_APP_CLOSE_AUDIO(app);
+    #endif
+
+    // Unload any other associated memory
+    pntr_unload_image(app->screen);
+    app->screen = NULL;
+
+    // Unload any loaded file data.
+    if (!app->argFileDataDoNotUnload) {
+        pntr_unload_memory(app->argFileData);
+        app->argFileDataSize = 0;
+        app->argFileData = NULL;
+    }
+
+    // Clear the clipboard data.
+    if (app->clipboard != NULL) {
+        pntr_unload_memory(app->clipboard);
+        app->clipboard = NULL;
+    }
+
+    pntr_app_platform_close(app);
+
+    // Stop using Sokol args.
+    sargs_shutdown();
+}
+
 PNTR_APP_API pntr_app_sound_type pntr_app_get_file_sound_type(const char* fileName) {
-    if (strstr(fileName, ".wav")) {
+    if (fileName == NULL) {
+        return PNTR_APP_SOUND_TYPE_UNKNOWN;
+    }
+
+    if (strstr(fileName, ".wav") || strstr(fileName, ".WAV")) {
         return PNTR_APP_SOUND_TYPE_WAV;
     }
 
-    if (strstr(fileName, ".ogg")) {
+    if (strstr(fileName, ".ogg") || strstr(fileName, ".OGG")) {
         return PNTR_APP_SOUND_TYPE_OGG;
     }
 
@@ -802,14 +1410,27 @@ PNTR_APP_API pntr_sound* pntr_load_sound(const char* fileName) {
         return NULL;
     }
 
-    return pntr_load_sound_from_memory(type, data, bytesRead);
+    pntr_sound* sound = pntr_load_sound_from_memory(type, data, bytesRead);
+
+    #ifndef PNTR_APP_LOAD_SOUND_FROM_MEMORY
+        // With no platform hook there was nothing to take ownership of the data, so clean it
+        // up rather than leak the whole file on every call. Platforms that do have a hook own
+        // the data from here, including on their own failure paths.
+        pntr_unload_file(data);
+    #endif
+
+    return sound;
 }
 
-PNTR_APP_API inline void* pntr_app_userdata(pntr_app* app) {
+PNTR_APP_API void* pntr_app_userdata(pntr_app* app) {
+    if (app == NULL) {
+        return NULL;
+    }
+
     return app->userData;
 }
 
-PNTR_APP_API inline int pntr_app_width(pntr_app* app) {
+PNTR_APP_API int pntr_app_width(pntr_app* app) {
     if (app->screen == NULL) {
         return app->width;
     }
@@ -817,7 +1438,7 @@ PNTR_APP_API inline int pntr_app_width(pntr_app* app) {
     return app->screen->width;
 }
 
-PNTR_APP_API inline int pntr_app_height(pntr_app* app) {
+PNTR_APP_API int pntr_app_height(pntr_app* app) {
     if (app->screen == NULL) {
         return app->height;
     }
@@ -825,69 +1446,147 @@ PNTR_APP_API inline int pntr_app_height(pntr_app* app) {
     return app->screen->height;
 }
 
-PNTR_APP_API inline float pntr_app_delta_time(pntr_app* app) {
+PNTR_APP_API float pntr_app_delta_time(pntr_app* app) {
     return app->deltaTime;
 }
 
-PNTR_APP_API inline void pntr_app_set_userdata(pntr_app* app, void* userData) {
+PNTR_APP_API int pntr_app_fps(pntr_app* app) {
+    return app->actualFPS;
+}
+
+PNTR_APP_API void pntr_app_set_userdata(pntr_app* app, void* userData) {
     if (app == NULL) {
         return;
     }
     app->userData = userData;
 }
 
-void pntr_app_process_event(pntr_app* app, pntr_app_event* event) {
+PNTR_APP_API void pntr_app_process_event(pntr_app* app, pntr_app_event* event) {
+    if (app == NULL || event == NULL) {
+        return;
+    }
+
+    // Stamp the application on the event so that every platform doesn't have to remember to.
+    event->app = app;
+
+    // The event indices address fixed size state arrays, so a platform that reports a raw
+    // scancode, button number or device id would otherwise write outside of pntr_app.
     switch (event->type) {
         case PNTR_APP_EVENTTYPE_KEY_DOWN:
+        case PNTR_APP_EVENTTYPE_KEY_UP:
+            if ((int)event->key < (int)PNTR_APP_KEY_FIRST || (int)event->key >= (int)PNTR_APP_KEY_LAST) {
+                return;
+            }
+            break;
+        case PNTR_APP_EVENTTYPE_GAMEPAD_BUTTON_DOWN:
+        case PNTR_APP_EVENTTYPE_GAMEPAD_BUTTON_UP:
+            if (event->gamepad < 0 || event->gamepad >= PNTR_APP_MAX_GAMEPADS) {
+                return;
+            }
+            if ((int)event->gamepadButton < (int)PNTR_APP_GAMEPAD_BUTTON_FIRST || (int)event->gamepadButton >= (int)PNTR_APP_GAMEPAD_BUTTON_LAST) {
+                return;
+            }
+            break;
+        case PNTR_APP_EVENTTYPE_MOUSE_BUTTON_DOWN:
+        case PNTR_APP_EVENTTYPE_MOUSE_BUTTON_UP:
+            if ((int)event->mouseButton < (int)PNTR_APP_MOUSE_BUTTON_FIRST || (int)event->mouseButton >= (int)PNTR_APP_MOUSE_BUTTON_LAST) {
+                return;
+            }
+            break;
+        default:
+            break;
+    }
+
+    switch (event->type) {
+        // Edges are only recorded when the state actually changes, so a key repeat (a KEY_DOWN
+        // for a key that is already down) doesn't report another press.
+        case PNTR_APP_EVENTTYPE_KEY_DOWN:
+            if (!app->keysDown[event->key]) {
+                app->keysPressed[event->key] = true;
+            }
             app->keysDown[event->key] = true;
             app->keysChanged = true;
             break;
         case PNTR_APP_EVENTTYPE_KEY_UP:
+            if (app->keysDown[event->key]) {
+                app->keysReleased[event->key] = true;
+            }
             app->keysDown[event->key] = false;
             app->keysChanged = true;
             break;
-        case PNTR_APP_EVENTTYPE_GAMEPAD_BUTTON_DOWN:
-            if (app->gamepadButtonsDown[event->gamepad][event->gamepadButton]) {
-                return;
-            }
-            app->gamepadButtonsDown[event->gamepad][event->gamepadButton] = true;
-            app->gamepadButtonsChanged = true;
+        case PNTR_APP_EVENTTYPE_GAMEPAD_BUTTON_DOWN: {
+            int flag = PNTR_APP_GAMEPAD_BUTTON_FLAG(event->gamepadButton);
+            app->gamepadButtonPressed[event->gamepad] |= flag & ~app->gamepadButtonState[event->gamepad];
+            app->gamepadButtonState[event->gamepad] |= flag;
             break;
-        case PNTR_APP_EVENTTYPE_GAMEPAD_BUTTON_UP:
-            if (!app->gamepadButtonsDown[event->gamepad][event->gamepadButton]) {
-                return;
-            }
-            app->gamepadButtonsDown[event->gamepad][event->gamepadButton] = false;
-            app->gamepadButtonsChanged = true;
+        }
+        case PNTR_APP_EVENTTYPE_GAMEPAD_BUTTON_UP: {
+            int flag = PNTR_APP_GAMEPAD_BUTTON_FLAG(event->gamepadButton);
+            app->gamepadButtonReleased[event->gamepad] |= flag & app->gamepadButtonState[event->gamepad];
+            app->gamepadButtonState[event->gamepad] &= ~flag;
             break;
+        }
         case PNTR_APP_EVENTTYPE_MOUSE_MOVE:
-            event->mouseDeltaX = app->mouseX - event->mouseX;
-            event->mouseDeltaX = app->mouseY - event->mouseY;
-            if (event->mouseDeltaX == 0 && event->mouseDeltaY == 0) {
-                return;
+            // Passing in a delta change means we're acting on mouse move rather than position.
+            if (event->mouseDeltaX != 0 || event->mouseDeltaY != 0) {
+                app->mouseDeltaX = event->mouseDeltaX;
+                app->mouseDeltaY = event->mouseDeltaY;
+                app->mouseX += event->mouseDeltaX;
+                app->mouseY += event->mouseDeltaY;
+                app->mouseChanged = true;
             }
-            app->mouseDeltaX = event->mouseDeltaX;
-            app->mouseDeltaY = event->mouseDeltaY;
-            app->mouseX = event->mouseX;
-            app->mouseY = event->mouseY;
+            else {
+                event->mouseDeltaX = event->mouseX - app->mouseX;
+                event->mouseDeltaY = event->mouseY - app->mouseY;
+                if (event->mouseDeltaX == 0 && event->mouseDeltaY == 0) {
+                    return;
+                }
+                app->mouseDeltaX = event->mouseDeltaX;
+                app->mouseDeltaY = event->mouseDeltaY;
+                app->mouseX = event->mouseX;
+                app->mouseY = event->mouseY;
+                app->mouseChanged = true;
+            }
+
+            // Clamp the mouse position. The last valid pixel is width - 1, so clamping to the
+            // width itself would let pntr_image_get_color() read off the edge of the screen.
+            if (app->mouseX < 0) {
+                app->mouseX = 0;
+            }
+            else if (app->mouseX > (float)(app->width - 1)) {
+                app->mouseX = (float)(app->width - 1);
+            }
+            if (app->mouseY < 0) {
+                app->mouseY = 0;
+            }
+            else if (app->mouseY > (float)(app->height - 1)) {
+                app->mouseY = (float)(app->height - 1);
+            }
             break;
         case PNTR_APP_EVENTTYPE_MOUSE_WHEEL:
-            app->mouseWheel = event->mouseWheel;
+            app->mouseWheel += event->mouseWheel;
+            app->mouseWheelX += event->mouseWheelX;
             app->mouseWheelChanged = true;
             event->mouseX = app->mouseX;
-            event->mouseX = app->mouseX;
+            event->mouseY = app->mouseY;
             break;
         case PNTR_APP_EVENTTYPE_MOUSE_BUTTON_DOWN:
+            if (!app->mouseButtonsDown[event->mouseButton]) {
+                app->mouseButtonsPressed[event->mouseButton] = true;
+            }
             app->mouseButtonsDown[event->mouseButton] = true;
             app->mouseButtonsChanged = true;
             event->mouseX = app->mouseX;
-            event->mouseX = app->mouseX;
+            event->mouseY = app->mouseY;
             break;
         case PNTR_APP_EVENTTYPE_MOUSE_BUTTON_UP:
+            if (app->mouseButtonsDown[event->mouseButton]) {
+                app->mouseButtonsReleased[event->mouseButton] = true;
+            }
             app->mouseButtonsDown[event->mouseButton] = false;
             app->mouseButtonsChanged = true;
             event->mouseX = app->mouseX;
-            event->mouseX = app->mouseX;
+            event->mouseY = app->mouseY;
             break;
         default:
             // Not covered here.
@@ -899,40 +1598,44 @@ void pntr_app_process_event(pntr_app* app, pntr_app_event* event) {
     }
 }
 
-void pntr_app_pre_events(pntr_app* app) {
+PNTR_APP_API void pntr_app_pre_events(pntr_app* app) {
     if (app->keysChanged) {
-        // Move the active keys to the last keys.
+        // Clear the key presses and releases that the last update() saw.
         for (int i = PNTR_APP_KEY_FIRST; i < PNTR_APP_KEY_LAST; i++) {
-            app->keysDownLast[i] = app->keysDown[i];
+            app->keysPressed[i] = false;
+            app->keysReleased[i] = false;
         }
         app->keysChanged = false;
     }
 
-    if (app->gamepadButtonsChanged) {
-        // Move the active gamepad buttons to the last buttons.
-        for (int player = 0; player < PNTR_APP_MAX_GAMEPADS; player++) {
-            for (int i = PNTR_APP_GAMEPAD_BUTTON_FIRST; i < PNTR_APP_GAMEPAD_BUTTON_LAST; i++) {
-                app->gamepadButtonsDownLast[player][i] = app->gamepadButtonsDown[player][i];
-            }
-        }
-        app->gamepadButtonsChanged = false;
+    for (int i = 0; i < PNTR_APP_MAX_GAMEPADS; i++) {
+        app->gamepadButtonPressed[i] = 0;
+        app->gamepadButtonReleased[i] = 0;
     }
 
     if (app->mouseWheelChanged) {
         app->mouseWheel = 0;
+        app->mouseWheelX = 0;
         app->mouseWheelChanged = false;
     }
 
     if (app->mouseButtonsChanged) {
         for (int i = PNTR_APP_MOUSE_BUTTON_FIRST; i < PNTR_APP_MOUSE_BUTTON_LAST; i++) {
-            app->mouseButtonsDownLast[i] = app->mouseButtonsDown[i];
+            app->mouseButtonsPressed[i] = false;
+            app->mouseButtonsReleased[i] = false;
         }
         app->mouseButtonsChanged = false;
+    }
+
+    if (app->mouseChanged) {
+        app->mouseDeltaX = 0;
+        app->mouseDeltaY = 0;
+        app->mouseChanged = false;
     }
 }
 
 PNTR_APP_API bool pntr_app_key_pressed(pntr_app* app, pntr_app_key key) {
-    return app->keysDown[key] && !app->keysDownLast[key];
+    return app->keysPressed[key];
 }
 
 PNTR_APP_API bool pntr_app_key_down(pntr_app* app, pntr_app_key key) {
@@ -940,42 +1643,119 @@ PNTR_APP_API bool pntr_app_key_down(pntr_app* app, pntr_app_key key) {
 }
 
 PNTR_APP_API bool pntr_app_key_released(pntr_app* app, pntr_app_key key) {
-    return !app->keysDown[key] && app->keysDownLast[key];
+    return app->keysReleased[key];
 }
 
 PNTR_APP_API bool pntr_app_key_up(pntr_app* app, pntr_app_key key) {
     return !app->keysDown[key];
 }
 
+/**
+ * Checks if a given gamepad button was pressed.
+ *
+ * @param app The active application.
+ * @param gamepad The gamepad to check. If set to -1, will check all gamepads.
+ * @param button The button to check.
+ *
+ * @return True or false, depending on whether or not the button was pressed.
+ */
 PNTR_APP_API bool pntr_app_gamepad_button_pressed(pntr_app* app, int gamepad, pntr_app_gamepad_button button) {
-    return app->gamepadButtonsDown[gamepad][button] && !app->gamepadButtonsDownLast[gamepad][button];
+    if (app == NULL) {
+        return false;
+    }
+
+    if (gamepad < 0) {
+        for (int i = 0; i < PNTR_APP_MAX_GAMEPADS; i++) {
+            if ((app->gamepadButtonPressed[i] & PNTR_APP_GAMEPAD_BUTTON_FLAG(button)) != 0) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    if (gamepad >= PNTR_APP_MAX_GAMEPADS) {
+        return false;
+    }
+
+    return (app->gamepadButtonPressed[gamepad] & PNTR_APP_GAMEPAD_BUTTON_FLAG(button)) != 0;
 }
 
+/**
+ * Checks if a given gamepad button is down.
+ *
+ * @param app The active application.
+ * @param gamepad The gamepad to check. If set to -1, will check all gamepads.
+ * @param button The button to check.
+ *
+ * @return True or false, depending on whether or not the button is currently down.
+ */
 PNTR_APP_API bool pntr_app_gamepad_button_down(pntr_app* app, int gamepad, pntr_app_gamepad_button button) {
-    return app->gamepadButtonsDown[gamepad][button];
+    if (app == NULL) {
+        return false;
+    }
+
+    if (gamepad < 0) {
+        for (int i = 0; i < PNTR_APP_MAX_GAMEPADS; i++) {
+            if ((app->gamepadButtonState[i] & PNTR_APP_GAMEPAD_BUTTON_FLAG(button)) != 0) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    if (gamepad >= PNTR_APP_MAX_GAMEPADS) {
+        return false;
+    }
+
+    return (app->gamepadButtonState[gamepad] & PNTR_APP_GAMEPAD_BUTTON_FLAG(button)) != 0;
 }
 
+/**
+ * Checks if a given gamepad button was released.
+ *
+ * @param app The active application.
+ * @param gamepad The gamepad to check. If set to -1, will check all gamepads.
+ * @param button The button to check.
+ *
+ * @return True or false, depending on whether or not the button was released.
+ */
 PNTR_APP_API bool pntr_app_gamepad_button_released(pntr_app* app, int gamepad, pntr_app_gamepad_button button) {
-    return !app->gamepadButtonsDown[gamepad][button] && app->gamepadButtonsDownLast[gamepad][button];
+    if (app == NULL) {
+        return false;
+    }
+
+    if (gamepad < 0) {
+        for (int i = 0; i < PNTR_APP_MAX_GAMEPADS; i++) {
+            if ((app->gamepadButtonReleased[i] & PNTR_APP_GAMEPAD_BUTTON_FLAG(button)) != 0) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    if (gamepad >= PNTR_APP_MAX_GAMEPADS) {
+        return false;
+    }
+
+    return (app->gamepadButtonReleased[gamepad] & PNTR_APP_GAMEPAD_BUTTON_FLAG(button)) != 0;
 }
 
-PNTR_APP_API bool pntr_app_gamepad_button_up(pntr_app* app, int gamepad, pntr_app_gamepad_button button) {
-    return !app->gamepadButtonsDown[gamepad][button];
-}
-
-PNTR_APP_API int pntr_app_mouse_x(pntr_app* app) {
+PNTR_APP_API float pntr_app_mouse_x(pntr_app* app) {
     return app->mouseX;
 }
 
-PNTR_APP_API int pntr_app_mouse_y(pntr_app* app) {
+PNTR_APP_API float pntr_app_mouse_y(pntr_app* app) {
     return app->mouseY;
 }
 
-PNTR_APP_API int pntr_app_mouse_delta_x(pntr_app* app) {
+PNTR_APP_API float pntr_app_mouse_delta_x(pntr_app* app) {
     return app->mouseDeltaX;
 }
 
-PNTR_APP_API int pntr_app_mouse_delta_y(pntr_app* app) {
+PNTR_APP_API float pntr_app_mouse_delta_y(pntr_app* app) {
     return app->mouseDeltaY;
 }
 
@@ -983,8 +1763,12 @@ PNTR_APP_API int pntr_app_mouse_wheel(pntr_app* app) {
     return app->mouseWheel;
 }
 
+PNTR_APP_API int pntr_app_mouse_wheel_x(pntr_app* app) {
+    return app->mouseWheelX;
+}
+
 PNTR_APP_API bool pntr_app_mouse_button_pressed(pntr_app* app, pntr_app_mouse_button button) {
-    return app->mouseButtonsDown[button] && !app->mouseButtonsDownLast[button];
+    return app->mouseButtonsPressed[button];
 }
 
 PNTR_APP_API bool pntr_app_mouse_button_down(pntr_app* app, pntr_app_mouse_button button) {
@@ -992,10 +1776,23 @@ PNTR_APP_API bool pntr_app_mouse_button_down(pntr_app* app, pntr_app_mouse_butto
 }
 
 PNTR_APP_API bool pntr_app_mouse_button_released(pntr_app* app, pntr_app_mouse_button button) {
-    return !app->mouseButtonsDown[button] && app->mouseButtonsDownLast[button];
+    return app->mouseButtonsReleased[button];
 }
 PNTR_APP_API bool pntr_app_mouse_button_up(pntr_app* app, pntr_app_mouse_button button) {
-    return !app->mouseButtonsDown[button];
+    return !pntr_app_mouse_button_down(app, button);
+}
+
+PNTR_APP_API bool pntr_app_show_mouse(pntr_app* app, bool show) {
+    if (app == NULL) {
+        return false;
+    }
+
+    #ifdef PNTR_APP_SHOW_MOUSE
+        return PNTR_APP_SHOW_MOUSE(app, show);
+    #else
+        (void)show;
+        return false;
+    #endif
 }
 
 /**
@@ -1004,36 +1801,54 @@ PNTR_APP_API bool pntr_app_mouse_button_up(pntr_app* app, pntr_app_mouse_button 
  * @param app The application to act on.
  * @param width The desired width of the screen.
  * @param height The desired height of the screen.
+ *
+ * @return True or false depending on if the screen size is now matching the desired width and height.
  */
 PNTR_APP_API bool pntr_app_set_size(pntr_app* app, int width, int height) {
     if (app == NULL || width <= 0 || height <= 0) {
         return false;
     }
 
+    // Make sure we're not resizing twice.
+    if (pntr_app_width(app) == width && pntr_app_height(app) == height) {
+        return true;
+    }
+
+    // Create a new backbuffer.
+    pntr_image* new_screen = pntr_image_resize(app->screen, width, height, PNTR_FILTER_NEARESTNEIGHBOR);
+    if (new_screen == NULL) {
+        return false;
+    }
+
     // Request that the platform resizes the window.
-    if (!_pntr_app_platform_set_size(app, width, height)) {
+    if (!pntr_app_platform_set_size(app, width, height)) {
+        pntr_unload_image(new_screen);
         return false;
     }
 
-    // Resize the internal screen canvas.
-    if (!pntr_image_resize_canvas(app->screen, width, height, 0, 0, PNTR_BLACK)) {
-        return false;
-    }
-
+    // Swap the buffers in place, so that the screen pointer update() was given stays valid.
+    pntr_image oldScreen = *app->screen;
+    *app->screen = *new_screen;
+    *new_screen = oldScreen;
+    pntr_unload_image(new_screen);
     app->width = app->screen->width;
     app->height = app->screen->height;
 
     return true;
 }
 
-void* pntr_app_load_arg_file(pntr_app* app, unsigned int* size) {
+PNTR_APP_API void* pntr_app_load_arg_file(pntr_app* app, unsigned int* size) {
     if (app == NULL) {
         return NULL;
     }
 
-    if (app->argFileData != NULL) {
+    // See if the data is already available.
+    if (app->argFileData != NULL && app->argFileDataSize > 0) {
         // Copy the memory as an output, as the application is now responsible to unload it.
         void* output = pntr_load_memory(app->argFileDataSize);
+        if (output == NULL) {
+            return NULL;
+        }
         pntr_memory_copy(output, app->argFileData, app->argFileDataSize);
         if (size != NULL) {
             *size = app->argFileDataSize;
@@ -1041,10 +1856,10 @@ void* pntr_app_load_arg_file(pntr_app* app, unsigned int* size) {
         return output;
     }
 
-    // TODO: pntr_app_load_arg_file: Parse the argv correctly so that it grabs an actual file path.
-    if (app->argv[1] != NULL) {
-        unsigned int loadedSize;
-        void* output = pntr_load_file(app->argv[1], &loadedSize);
+    // Load the file directly.
+    if (app->argFile != NULL && app->argFile[0] != '\0') {
+        unsigned int loadedSize =  0;
+        void* output = pntr_load_file(app->argFile, &loadedSize);
         if (size != NULL) {
             *size = loadedSize;
         }
@@ -1055,15 +1870,23 @@ void* pntr_app_load_arg_file(pntr_app* app, unsigned int* size) {
 }
 
 PNTR_APP_API void pntr_app_log(pntr_app_log_type type, const char* message, ...) {
+    if (message == NULL) {
+        return;
+    }
+
     #ifdef PNTR_ENABLE_VARGS
         #ifndef PNTR_APP_LOG_STRING_LENGTH
-            #define PNTR_APP_LOG_STRING_LENGTH 256
+            #ifdef PNTR_APP_LOG_EX_STRING_LENGTH
+                #define PNTR_APP_LOG_STRING_LENGTH PNTR_APP_LOG_EX_STRING_LENGTH
+            #else
+                #define PNTR_APP_LOG_STRING_LENGTH 256
+            #endif
         #endif
         char output[PNTR_APP_LOG_STRING_LENGTH];
 
         va_list arg_ptr;
         va_start(arg_ptr, message);
-        vsprintf(output, message, arg_ptr);
+        vsnprintf(output, PNTR_APP_LOG_STRING_LENGTH, message, arg_ptr);
         va_end(arg_ptr);
         message = output;
     #endif
@@ -1094,6 +1917,651 @@ PNTR_APP_API const char* pntr_app_title(pntr_app* app) {
     }
 
     return app->title;
+}
+
+PNTR_APP_API void pntr_app_set_title(pntr_app* app, const char* title) {
+    if (app == NULL || title == NULL) {
+        return;
+    }
+
+    app->title = title;
+
+    #ifdef PNTR_APP_SET_TITLE
+        PNTR_APP_SET_TITLE(app, title);
+    #endif
+}
+
+PNTR_APP_API float pntr_app_random_float(pntr_app* app, float min, float max) {
+    if (app == NULL) {
+        return 0.0f;
+    }
+    return prand_float(&app->prand, min, max);
+}
+
+PNTR_APP_API int pntr_app_random(pntr_app* app, int min, int max) {
+    if (app == NULL) {
+        return 0;
+    }
+
+    // prand_int() calculates (max - min + 1), which divides by zero when the range is
+    // inverted, so swap them rather than crashing.
+    if (min > max) {
+        int swap = min;
+        min = max;
+        max = swap;
+    }
+
+    return prand_int(&app->prand, min, max);
+}
+
+PNTR_APP_API uint64_t pntr_app_random_seed(pntr_app* app) {
+    if (app == NULL) {
+        return 0;
+    }
+    return app->prand.seed;
+}
+
+PNTR_APP_API void pntr_app_random_set_seed(pntr_app* app, uint64_t seed) {
+    if (app == NULL) {
+        return;
+    }
+    prand_init(&app->prand, seed);
+}
+
+/**
+ * Set the clipboard text.
+ *
+ * On the platform front, the `PNTR_APP_SET_CLIPBOARD` macro can be defined to handle setting the clipboard.
+ *
+ * @param app The application to act on.
+ * @param text The text to set the clipboard to.
+ * @param text_size The length of the text to set. Use 0 to determine the length automatically.
+ */
+PNTR_APP_API void pntr_app_set_clipboard(pntr_app* app, const char* text, int text_size) {
+    if (app == NULL || text == NULL) {
+        return;
+    }
+
+    if (app->clipboard != NULL) {
+        pntr_unload_memory(app->clipboard);
+    }
+
+    // Copy the clipboard text.
+    size_t length = text_size <= 0 ? PNTR_STRSIZE(text) : (size_t)(text_size + 1);
+    app->clipboard = (char*)pntr_load_memory(length);
+    if (app->clipboard == NULL) {
+        return;
+    }
+
+    // Copy the memory.
+    size_t i;
+    for (i = 0; i < length - (size_t)1; i++) {
+        app->clipboard[i] = text[i];
+    }
+    app->clipboard[i] = '\0';
+
+    #ifdef PNTR_APP_SET_CLIPBOARD
+        PNTR_APP_SET_CLIPBOARD(app, app->clipboard);
+    #endif
+}
+
+/**
+ * Get the clipboard text.
+ *
+ * On the platform front, the `PNTR_APP_CLIPBOARD` macro can be defined to handle getting the clipboard. It will create new memory with the text, only if it has changed.
+ *
+ * @param app The application to act on.
+ *
+ * @return The clipboard text, or NULL if there hasn't been any clipboard text set.
+ */
+PNTR_APP_API const char* pntr_app_clipboard(pntr_app* app) {
+    if (app == NULL) {
+        return NULL;
+    }
+
+    #ifdef PNTR_APP_CLIPBOARD
+        const char* clipboard = PNTR_APP_CLIPBOARD(app);
+        if (clipboard != NULL) {
+            if (app->clipboard != NULL) {
+                pntr_unload_memory((void*)app->clipboard);
+            }
+            app->clipboard = (char*)clipboard;
+        }
+    #endif
+    return app->clipboard;
+}
+
+PNTR_APP_API void pntr_app_set_save_size(pntr_app* app, size_t size) {
+    if (app == NULL) {
+        return;
+    }
+    app->saveSize = size;
+}
+
+PNTR_APP_API size_t pntr_app_save_size(pntr_app* app) {
+    if (app == NULL || app->saveSize == 0) {
+        return PNTR_APP_SAVE_SIZE;
+    }
+    return app->saveSize;
+}
+
+PNTR_APP_API bool pntr_app_has_feature(pntr_app* app, pntr_app_feature feature) {
+    (void)app;
+
+    switch (feature) {
+        // Derived from the hook macros the platform defined.
+        case PNTR_APP_FEATURE_SOUND:
+            #ifdef PNTR_APP_PLAY_SOUND
+                return true;
+            #else
+                return false;
+            #endif
+        case PNTR_APP_FEATURE_VOLUME:
+            #ifdef PNTR_APP_SET_VOLUME
+                return true;
+            #else
+                return false;
+            #endif
+        case PNTR_APP_FEATURE_CLIPBOARD:
+            #if defined(PNTR_APP_CLIPBOARD) && defined(PNTR_APP_SET_CLIPBOARD)
+                return true;
+            #else
+                return false;
+            #endif
+        case PNTR_APP_FEATURE_TITLE:
+            #ifdef PNTR_APP_SET_TITLE
+                return true;
+            #else
+                return false;
+            #endif
+        case PNTR_APP_FEATURE_ICON:
+            #ifdef PNTR_APP_SET_ICON
+                return true;
+            #else
+                return false;
+            #endif
+        case PNTR_APP_FEATURE_CURSOR:
+            #ifdef PNTR_APP_SHOW_MOUSE
+                return true;
+            #else
+                return false;
+            #endif
+
+        // Declared by the platform, as there's no hook macro to infer these from.
+        case PNTR_APP_FEATURE_KEYBOARD:
+            #ifdef PNTR_APP_HAS_KEYBOARD
+                return true;
+            #else
+                return false;
+            #endif
+        case PNTR_APP_FEATURE_MOUSE:
+            #ifdef PNTR_APP_HAS_MOUSE
+                return true;
+            #else
+                return false;
+            #endif
+        case PNTR_APP_FEATURE_GAMEPAD:
+            #ifdef PNTR_APP_HAS_GAMEPAD
+                return true;
+            #else
+                return false;
+            #endif
+        case PNTR_APP_FEATURE_FILE_DROPPED:
+            #ifdef PNTR_APP_HAS_FILE_DROPPED
+                return true;
+            #else
+                return false;
+            #endif
+        case PNTR_APP_FEATURE_SAVE_LOAD:
+            #ifdef PNTR_APP_HAS_SAVE_LOAD
+                return true;
+            #else
+                return false;
+            #endif
+        case PNTR_APP_FEATURE_CHEAT:
+            #ifdef PNTR_APP_HAS_CHEAT
+                return true;
+            #else
+                return false;
+            #endif
+
+        case PNTR_APP_FEATURE_LAST:
+        default:
+            return false;
+    }
+}
+
+/**
+ * Whether two names are the same, ignoring the case of ASCII letters.
+ */
+static bool _pntr_app_name_equals(const char* a, const char* b) {
+    for (;; a++, b++) {
+        char x = (*a >= 'A' && *a <= 'Z') ? (char)(*a - 'A' + 'a') : *a;
+        char y = (*b >= 'A' && *b <= 'Z') ? (char)(*b - 'A' + 'a') : *b;
+        if (x != y) {
+            return false;
+        }
+        if (x == '\0') {
+            return true;
+        }
+    }
+}
+
+PNTR_APP_API pntr_app_key pntr_app_key_from_name(const char* name) {
+    if (name == NULL || name[0] == '\0') {
+        return PNTR_APP_KEY_INVALID;
+    }
+
+    // A single character: letters, digits and punctuation map to their own key.
+    if (name[1] == '\0') {
+        char c = (name[0] >= 'a' && name[0] <= 'z') ? (char)(name[0] - 'a' + 'A') : name[0];
+        switch (c) {
+            case ' ': case '\'': case ',': case '-': case '.': case '/': case ';': case '=':
+            case '[': case '\\': case ']': case '`':
+                return (pntr_app_key)c;
+            default:
+                if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) {
+                    return (pntr_app_key)c;
+                }
+                return PNTR_APP_KEY_INVALID;
+        }
+    }
+
+    // Function keys, f1 to f25, with nothing after the number.
+    if ((name[0] == 'f' || name[0] == 'F') && name[1] >= '1' && name[1] <= '9') {
+        int number = name[1] - '0';
+        if (name[2] >= '0' && name[2] <= '9') {
+            number = number * 10 + (name[2] - '0');
+            name++;
+        }
+        if (name[2] == '\0' && number <= 25) {
+            return (pntr_app_key)(PNTR_APP_KEY_F1 + number - 1);
+        }
+        return PNTR_APP_KEY_INVALID;
+    }
+
+    static const struct {
+        const char* name;
+        pntr_app_key key;
+    } keys[] = {
+        {"space", PNTR_APP_KEY_SPACE},
+        {"escape", PNTR_APP_KEY_ESCAPE},
+        {"esc", PNTR_APP_KEY_ESCAPE},
+        {"enter", PNTR_APP_KEY_ENTER},
+        {"return", PNTR_APP_KEY_ENTER},
+        {"tab", PNTR_APP_KEY_TAB},
+        {"backspace", PNTR_APP_KEY_BACKSPACE},
+        {"insert", PNTR_APP_KEY_INSERT},
+        {"delete", PNTR_APP_KEY_DELETE},
+        {"right", PNTR_APP_KEY_RIGHT},
+        {"left", PNTR_APP_KEY_LEFT},
+        {"down", PNTR_APP_KEY_DOWN},
+        {"up", PNTR_APP_KEY_UP},
+        {"pageup", PNTR_APP_KEY_PAGE_UP},
+        {"pagedown", PNTR_APP_KEY_PAGE_DOWN},
+        {"home", PNTR_APP_KEY_HOME},
+        {"end", PNTR_APP_KEY_END},
+        {"shift", PNTR_APP_KEY_LEFT_SHIFT},
+        {"ctrl", PNTR_APP_KEY_LEFT_CONTROL},
+        {"control", PNTR_APP_KEY_LEFT_CONTROL},
+        {"alt", PNTR_APP_KEY_LEFT_ALT},
+        {"super", PNTR_APP_KEY_LEFT_SUPER},
+        {"rshift", PNTR_APP_KEY_RIGHT_SHIFT},
+        {"rctrl", PNTR_APP_KEY_RIGHT_CONTROL},
+        {"ralt", PNTR_APP_KEY_RIGHT_ALT},
+        {"rsuper", PNTR_APP_KEY_RIGHT_SUPER},
+        {"menu", PNTR_APP_KEY_MENU},
+    };
+    for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
+        if (_pntr_app_name_equals(name, keys[i].name)) {
+            return keys[i].key;
+        }
+    }
+    return PNTR_APP_KEY_INVALID;
+}
+
+PNTR_APP_API pntr_app_gamepad_button pntr_app_gamepad_button_from_name(const char* name) {
+    static const struct {
+        const char* name;
+        pntr_app_gamepad_button button;
+    } buttons[] = {
+        {"up", PNTR_APP_GAMEPAD_BUTTON_UP},
+        {"right", PNTR_APP_GAMEPAD_BUTTON_RIGHT},
+        {"down", PNTR_APP_GAMEPAD_BUTTON_DOWN},
+        {"left", PNTR_APP_GAMEPAD_BUTTON_LEFT},
+        {"y", PNTR_APP_GAMEPAD_BUTTON_Y},
+        {"b", PNTR_APP_GAMEPAD_BUTTON_B},
+        {"a", PNTR_APP_GAMEPAD_BUTTON_A},
+        {"x", PNTR_APP_GAMEPAD_BUTTON_X},
+        {"lb", PNTR_APP_GAMEPAD_BUTTON_LEFT_SHOULDER},
+        {"lt", PNTR_APP_GAMEPAD_BUTTON_LEFT_TRIGGER},
+        {"rb", PNTR_APP_GAMEPAD_BUTTON_RIGHT_SHOULDER},
+        {"rt", PNTR_APP_GAMEPAD_BUTTON_RIGHT_TRIGGER},
+        {"select", PNTR_APP_GAMEPAD_BUTTON_SELECT},
+        {"menu", PNTR_APP_GAMEPAD_BUTTON_MENU},
+        {"start", PNTR_APP_GAMEPAD_BUTTON_START},
+        {"l3", PNTR_APP_GAMEPAD_BUTTON_LEFT_THUMB},
+        {"r3", PNTR_APP_GAMEPAD_BUTTON_RIGHT_THUMB},
+    };
+    for (size_t i = 0; name != NULL && i < sizeof(buttons) / sizeof(buttons[0]); i++) {
+        if (_pntr_app_name_equals(name, buttons[i].name)) {
+            return buttons[i].button;
+        }
+    }
+    return PNTR_APP_GAMEPAD_BUTTON_UNKNOWN;
+}
+
+PNTR_APP_API pntr_app_mouse_button pntr_app_mouse_button_from_name(const char* name) {
+    static const struct {
+        const char* name;
+        pntr_app_mouse_button button;
+    } buttons[] = {
+        {"left", PNTR_APP_MOUSE_BUTTON_LEFT},
+        {"right", PNTR_APP_MOUSE_BUTTON_RIGHT},
+        {"middle", PNTR_APP_MOUSE_BUTTON_MIDDLE},
+        {"x1", PNTR_APP_MOUSE_BUTTON_X1},
+        {"x2", PNTR_APP_MOUSE_BUTTON_X2},
+    };
+    for (size_t i = 0; name != NULL && i < sizeof(buttons) / sizeof(buttons[0]); i++) {
+        if (_pntr_app_name_equals(name, buttons[i].name)) {
+            return buttons[i].button;
+        }
+    }
+    return PNTR_APP_MOUSE_BUTTON_UNKNOWN;
+}
+
+PNTR_APP_API bool pntr_app_letterbox(int screenWidth, int screenHeight, int surfaceWidth, int surfaceHeight, float* outX, float* outY, float* outWidth, float* outHeight) {
+    if (screenWidth <= 0 || screenHeight <= 0 || surfaceWidth <= 0 || surfaceHeight <= 0) {
+        return false;
+    }
+
+    // Scale to the full height, and fall back to the full width when that doesn't fit.
+    float aspect = (float)screenWidth / (float)screenHeight;
+    float height = (float)surfaceHeight;
+    float width = height * aspect;
+    if (width > (float)surfaceWidth) {
+        width = (float)surfaceWidth;
+        height = width / aspect;
+    }
+
+    // Center it in the surface.
+    if (outX != NULL) {
+        *outX = ((float)surfaceWidth - width) / 2.0f;
+    }
+    if (outY != NULL) {
+        *outY = ((float)surfaceHeight - height) / 2.0f;
+    }
+    if (outWidth != NULL) {
+        *outWidth = width;
+    }
+    if (outHeight != NULL) {
+        *outHeight = height;
+    }
+
+    return true;
+}
+
+PNTR_APP_API bool pntr_app_unproject_mouse(int screenWidth, int screenHeight, float destX, float destY, float destWidth, float destHeight, float* x, float* y) {
+    if (x == NULL || y == NULL || destWidth <= 0.0f || destHeight <= 0.0f || screenWidth <= 0 || screenHeight <= 0) {
+        return false;
+    }
+
+    // Clamp into the destination, so a position on a letterbox bar maps to the nearest edge.
+    float surfaceX = *x;
+    float surfaceY = *y;
+    if (surfaceX < destX) {
+        surfaceX = destX;
+    }
+    else if (surfaceX > destX + destWidth) {
+        surfaceX = destX + destWidth;
+    }
+    if (surfaceY < destY) {
+        surfaceY = destY;
+    }
+    else if (surfaceY > destY + destHeight) {
+        surfaceY = destY + destHeight;
+    }
+
+    *x = (surfaceX - destX) * (float)screenWidth / destWidth;
+    *y = (surfaceY - destY) * (float)screenHeight / destHeight;
+
+    return true;
+}
+
+PNTR_APP_API void pntr_app_set_icon(pntr_app* app, pntr_image* icon) {
+    #ifdef PNTR_APP_SET_ICON
+        PNTR_APP_SET_ICON(app, icon);
+    #else
+    (void)app;
+    (void)icon;
+    #endif
+}
+
+PNTR_APP_API pntr_sound* pntr_load_sound_from_memory(pntr_app_sound_type type, unsigned char* data, unsigned int dataSize) {
+    if (data == NULL || dataSize <= 0) {
+        return NULL;
+    }
+
+    #ifdef PNTR_APP_LOAD_SOUND_FROM_MEMORY
+        return PNTR_APP_LOAD_SOUND_FROM_MEMORY(type, data, dataSize);
+    #else
+        (void)type;
+        return NULL;
+    #endif
+}
+
+PNTR_APP_API void pntr_unload_sound(pntr_sound* sound) {
+    if (sound == NULL) {
+        return;
+    }
+
+    #ifdef PNTR_APP_UNLOAD_SOUND
+        PNTR_APP_UNLOAD_SOUND(sound);
+    #endif
+}
+
+PNTR_APP_API void pntr_play_sound(pntr_sound* sound, bool loop) {
+    if (sound == NULL) {
+        return;
+    }
+
+    #ifdef PNTR_APP_PLAY_SOUND
+        PNTR_APP_PLAY_SOUND(sound, loop);
+    #else
+        (void)loop;
+    #endif
+}
+
+PNTR_APP_API void pntr_stop_sound(pntr_sound* sound) {
+    if (sound == NULL) {
+        return;
+    }
+
+    #ifdef PNTR_APP_STOP_SOUND
+        PNTR_APP_STOP_SOUND(sound);
+    #endif
+}
+
+PNTR_APP_API void pntr_set_volume(pntr_sound* sound, float volume) {
+    if (sound == NULL) {
+        return;
+    }
+
+    if (volume < 0.0f) {
+        volume = 0.0f;
+    }
+    else if (volume > 1.0f) {
+        volume = 1.0f;
+    }
+
+    #ifdef PNTR_APP_SET_VOLUME
+        PNTR_APP_SET_VOLUME(sound, volume);
+    #endif
+}
+
+PNTR_APP_API bool pntr_sound_playing(pntr_sound* sound) {
+    if (sound == NULL) {
+        return false;
+    }
+
+    #ifdef PNTR_APP_SOUND_PLAYING
+        return PNTR_APP_SOUND_PLAYING(sound);
+    #else
+        return false;
+    #endif
+}
+
+PNTR_APP_API bool pntr_app_manual_save_load_data(pntr_app* app, pntr_app_event* event, const char* fileName) {
+    if (app == NULL || event == NULL || fileName == NULL) {
+        return false;
+    }
+
+    if (event->type == PNTR_APP_EVENTTYPE_LOAD) {
+        unsigned int size;
+
+        void* data = pntr_load_file(fileName, &size);
+        if (data == NULL) {
+            return false;
+        }
+
+        // A corrupt or empty file isn't loaded, as the decoder would silently stop at the first
+        // bad character, handing the application less than it saved.
+        const char* encoded = (const char*)data;
+        bool valid = size > 0;
+        for (unsigned int i = 0; valid && i < size; i++) {
+            char c = encoded[i];
+            if (c == '=') {
+                // Padding only comes at the end.
+                valid = i + 2 >= size && (i + 1 == size || encoded[i + 1] == '=');
+            }
+            else {
+                valid = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '+' || c == '/';
+            }
+        }
+        if (!valid) {
+            pntr_app_log(PNTR_APP_LOG_ERROR, "pntr_app: The save file is corrupt");
+            pntr_unload_file((unsigned char*)data);
+            return false;
+        }
+
+        size_t decoded_size = b64_decoded_size((const char*)data, (size_t)size);
+        unsigned char* saveData = (unsigned char*)pntr_load_memory(decoded_size + (size_t)1);
+        if (saveData == NULL) {
+            pntr_unload_file((unsigned char*)data);
+            return false;
+        }
+
+        // Clear out the data, including the trailing byte.
+        for (size_t i = 0; i <= decoded_size; i++) {
+            saveData[i] = '\0';
+        }
+
+
+        // Decode the loaded data
+        event->save = (void*)saveData;
+        event->save_size = b64_decode((unsigned char*)event->save, (const char*)data, (size_t)size);
+
+        // Callback
+        pntr_app_process_event(app, event);
+
+        // Clean up
+        pntr_unload_memory(event->save);
+        event->save = NULL;
+        event->save_size = 0;
+        pntr_unload_file((unsigned char*)data);
+        return true;
+    }
+
+    if (event->type == PNTR_APP_EVENTTYPE_SAVE) {
+        // Load the memory
+        size_t capacity = pntr_app_save_size(app);
+        event->save_size = capacity;
+        event->save = pntr_load_memory(event->save_size);
+        if (event->save == NULL) {
+            event->save_size = 0;
+            return false;
+        }
+
+        // Clear it, so that any bytes the application doesn't write aren't uninitialized heap
+        // contents being encoded out to the save file.
+        for (unsigned int i = 0; i < event->save_size; i++) {
+            ((unsigned char*)event->save)[i] = '\0';
+        }
+
+        pntr_app_process_event(app, event);
+
+        // The application may report fewer bytes than it was given, but never more.
+        if (event->save_size > capacity) {
+            event->save_size = capacity;
+        }
+
+        // Encode it. b64_encode() takes the length of the source data, not the destination.
+        size_t encoded_size = b64_encoded_size(event->save_size);
+        char* encoded = (char*)pntr_load_memory(encoded_size);
+        if (encoded == NULL) {
+            pntr_unload_memory(event->save);
+            event->save = NULL;
+            event->save_size = 0;
+            return false;
+        }
+
+        size_t result_size = b64_encode(encoded, (const unsigned char*)event->save, (size_t)event->save_size);
+
+        // Save
+        bool saved = pntr_save_file(fileName, encoded, (unsigned int)result_size);
+        if (!saved) {
+            pntr_app_log(PNTR_APP_LOG_ERROR, "pntr_app: Failed to write the save file");
+        }
+
+        // Clean up
+        pntr_unload_memory(event->save);
+        pntr_unload_memory((void*)encoded);
+        event->save = NULL;
+        event->save_size = 0;
+        return saved;
+    }
+
+    return false;
+}
+
+PNTR_APP_API void pntr_app_save_header_write(void* data, uint32_t length) {
+    if (data == NULL) {
+        return;
+    }
+
+    unsigned char* header = (unsigned char*)data;
+    header[0] = 'P';
+    header[1] = 'N';
+    header[2] = 'T';
+    header[3] = 'R';
+    header[4] = (unsigned char)(length & 0xffu);
+    header[5] = (unsigned char)((length >> 8) & 0xffu);
+    header[6] = (unsigned char)((length >> 16) & 0xffu);
+    header[7] = (unsigned char)((length >> 24) & 0xffu);
+}
+
+PNTR_APP_API bool pntr_app_save_header_read(const void* data, size_t size, size_t* length) {
+    if (data == NULL || length == NULL || size < PNTR_APP_SAVE_HEADER_SIZE) {
+        return false;
+    }
+
+    const unsigned char* header = (const unsigned char*)data;
+    if (header[0] != 'P' || header[1] != 'N' || header[2] != 'T' || header[3] != 'R') {
+        return false;
+    }
+
+    uint32_t value = (uint32_t)header[4]
+        | ((uint32_t)header[5] << 8)
+        | ((uint32_t)header[6] << 16)
+        | ((uint32_t)header[7] << 24);
+
+    // A length that runs past the end isn't a header we wrote.
+    if ((size_t)value > size - PNTR_APP_SAVE_HEADER_SIZE) {
+        return false;
+    }
+
+    *length = (size_t)value;
+    return true;
 }
 
 #ifdef __cplusplus

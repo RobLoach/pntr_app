@@ -1,72 +1,345 @@
+#ifdef PNTR_APP_SDL
+#ifndef PNTR_APP_SDL_H__
+#define PNTR_APP_SDL_H__
+
+// Platform capabilities, reported by pntr_app_has_feature().
+#define PNTR_APP_HAS_KEYBOARD
+#define PNTR_APP_HAS_MOUSE
+#define PNTR_APP_HAS_GAMEPAD
+#define PNTR_APP_HAS_FILE_DROPPED
+#define PNTR_APP_HAS_SAVE_LOAD
+
+#ifndef PNTR_APP_NO_ENTRY
+#define PNTR_APP_NO_ENTRY
+#endif
+
 // SDL.h
-#ifndef PNTR_APP_SDL_H
-#define PNTR_APP_SDL_H <SDL2/SDL.h>
-#endif
-#include PNTR_APP_SDL_H
+#include <SDL3/SDL.h>
+#include <SDL3_mixer/SDL_mixer.h>
 
-// SDL_mixer.h
-#ifdef PNTR_APP_SDL_MIXER
-    #ifndef PNTR_APP_SDL_MIXER_H
-        #define PNTR_APP_SDL_MIXER_H "SDL_mixer.h"
-    #endif
-    #include PNTR_APP_SDL_MIXER_H
-#endif
-
+// pntr configuration
 #ifndef PNTR_FREE
-    /**
-     * Free the given memory pointer using SDL.
-     */
-    void pntr_app_sdl_free(void* ptr) {
-        SDL_free_func free_func;
-        SDL_GetMemoryFunctions(NULL, NULL, NULL, &free_func);
-        free_func(ptr);
-    }
     #define PNTR_FREE pntr_app_sdl_free
 #endif
-
 #ifndef PNTR_MALLOC
-    /**
-     * Allocate memory using SDL's malloc.
-     */
-    void* pntr_app_sdl_malloc(size_t size) {
-        SDL_malloc_func malloc_func;
-        SDL_GetMemoryFunctions(&malloc_func, NULL, NULL, NULL);
-        return malloc_func(size);
-    }
     #define PNTR_MALLOC pntr_app_sdl_malloc
 #endif
-
 #ifndef PNTR_LOAD_FILE
-    /**
-     * Load a file using SDL.
-     */
-    unsigned char* pntr_app_sdl_load_file(const char* fileName, unsigned int* bytesRead) {
-        size_t dataSize;
-        void* output = SDL_LoadFile(fileName, &dataSize);
-        if (bytesRead != NULL) {
-            *bytesRead = (unsigned int)dataSize;
-        }
-        return (unsigned char*)output;
-    }
     #define PNTR_LOAD_FILE pntr_app_sdl_load_file
 #endif
-
 #ifndef PNTR_SAVE_FILE
-    /**
-     * Save a file using SDL.
-     */
-    bool pntr_app_sdl_save_file(const char *fileName, const void *data, unsigned int bytesToWrite) {
-        SDL_RWops* file = SDL_RWFromFile(fileName, "w+b");
-        if (file == NULL) {
-            return false;
-        }
-
-        size_t written = SDL_RWwrite(file, data, bytesToWrite, 1);
-        SDL_RWclose(file);
-        return written > 0;
-    }
     #define PNTR_SAVE_FILE(fileName, data, bytesToWrite) pntr_app_sdl_save_file(fileName, data, bytesToWrite)
 #endif
+
+typedef struct pntr_app_sdl_platform {
+    SDL_Gamepad* gameControllers[PNTR_APP_MAX_GAMEPADS];
+    SDL_Window* window;
+    SDL_Renderer* renderer;
+    SDL_Texture* texture;
+    uint64_t timerLastTime;
+    uint64_t timerNextTime;
+} pntr_app_sdl_platform;
+
+void pntr_app_sdl_free(void* ptr);
+void* pntr_app_sdl_malloc(size_t size);
+unsigned char* pntr_app_sdl_load_file(const char* fileName, unsigned int* bytesRead);
+bool pntr_app_sdl_save_file(const char *fileName, const void *data, unsigned int bytesToWrite);
+void pntr_app_sdl_set_icon(pntr_app* app, pntr_image* icon);
+
+#endif  // PNTR_APP_SDL_H__
+
+#if defined(PNTR_APP_IMPLEMENTATION) && !defined(PNTR_APP_HEADER_ONLY)
+#ifndef PNTR_APP_SDL_IMPLEMENTATION_ONCE
+#define PNTR_APP_SDL_IMPLEMENTATION_ONCE
+
+// SDL.h
+#define SDL_MAIN_USE_CALLBACKS
+#include <SDL3/SDL_main.h>
+
+void pntr_app_platform_fix_mouse_coordinates(pntr_app* app, pntr_app_event* event, SDL_Window* window, SDL_MouseMotionEvent* mouseMotion);
+pntr_app_gamepad_button pntr_app_sdl_gamepad_button(int button);
+pntr_app_mouse_button pntr_app_sdl_mouse_button(int button);
+pntr_app_key pntr_app_sdl_key(SDL_Keycode key);
+
+/**
+ * Find which gamepad slot the given SDL instance id is using.
+ *
+ * SDL joystick instance ids are unique per connection and keep counting up, so they can't be
+ * used to index pntr_app's gamepad state directly.
+ *
+ * @return The slot in 0..PNTR_APP_MAX_GAMEPADS, or -1 when the gamepad isn't open.
+ */
+int pntr_app_sdl_gamepad_index(pntr_app* app, SDL_JoystickID which) {
+    if (app == NULL || app->platform == NULL) {
+        return -1;
+    }
+
+    pntr_app_sdl_platform* platform = (pntr_app_sdl_platform*)app->platform;
+    for (int i = 0; i < PNTR_APP_MAX_GAMEPADS; i++) {
+        if (platform->gameControllers[i] != NULL && SDL_GetGamepadID(platform->gameControllers[i]) == which) {
+            return i;
+        }
+    }
+
+    return -1;
+}
+
+/**
+ * Open the given gamepad into the first free slot, if there is one.
+ */
+void pntr_app_sdl_gamepad_add(pntr_app* app, SDL_JoystickID which) {
+    if (app == NULL || app->platform == NULL || pntr_app_sdl_gamepad_index(app, which) >= 0) {
+        return;
+    }
+
+    pntr_app_sdl_platform* platform = (pntr_app_sdl_platform*)app->platform;
+    for (int i = 0; i < PNTR_APP_MAX_GAMEPADS; i++) {
+        if (platform->gameControllers[i] == NULL) {
+            platform->gameControllers[i] = SDL_OpenGamepad(which);
+            return;
+        }
+    }
+}
+
+/**
+ * Close the given gamepad and clear the buttons it had held down.
+ */
+void pntr_app_sdl_gamepad_remove(pntr_app* app, SDL_JoystickID which) {
+    int gamepad = pntr_app_sdl_gamepad_index(app, which);
+    if (gamepad < 0) {
+        return;
+    }
+
+    pntr_app_sdl_platform* platform = (pntr_app_sdl_platform*)app->platform;
+    SDL_CloseGamepad(platform->gameControllers[gamepad]);
+    platform->gameControllers[gamepad] = NULL;
+    app->gamepadButtonReleased[gamepad] |= app->gamepadButtonState[gamepad];
+    app->gamepadButtonState[gamepad] = 0;
+}
+
+SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
+    // set up the application data
+    pntr_app* app = SDL_malloc(sizeof(pntr_app));
+    if (app == NULL) {
+        return SDL_APP_FAILURE;
+    }
+
+    *app = PNTR_APP_MAIN(argc, argv);
+    if (!pntr_app_init(app, argc, argv)) {
+        return SDL_APP_FAILURE;
+    }
+
+    *appstate = app;
+
+    return SDL_APP_CONTINUE;
+}
+
+SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event* event) {
+    pntr_app* app = (pntr_app*)appstate;
+    if (app == NULL) {
+        return SDL_APP_CONTINUE;
+    }
+    pntr_app_sdl_platform* platform = (pntr_app_sdl_platform*)app->platform;
+    pntr_app_event pntrEvent = {0};
+    pntrEvent.app = app;
+
+    switch (event->type) {
+        case SDL_EVENT_QUIT:
+        case SDL_EVENT_TERMINATING:
+            return SDL_APP_SUCCESS;
+
+        case SDL_EVENT_MOUSE_MOTION:
+            pntrEvent.type = PNTR_APP_EVENTTYPE_MOUSE_MOVE;
+            pntr_app_platform_fix_mouse_coordinates(app, &pntrEvent, platform->window, &event->motion);
+            pntrEvent.mouseWheel = 0;
+            pntr_app_process_event(app, &pntrEvent);
+        break;
+
+        case SDL_EVENT_MOUSE_WHEEL:
+            if (event->wheel.y != 0 || event->wheel.x != 0) {
+                pntrEvent.type = PNTR_APP_EVENTTYPE_MOUSE_WHEEL;
+                pntrEvent.mouseWheel = (event->wheel.y > 0) - (event->wheel.y < 0);
+                pntrEvent.mouseWheelX = (event->wheel.x > 0) - (event->wheel.x < 0);
+                pntr_app_process_event(app, &pntrEvent);
+            }
+        break;
+
+        case SDL_EVENT_MOUSE_BUTTON_DOWN:
+        case SDL_EVENT_MOUSE_BUTTON_UP: {
+            pntr_app_mouse_button button = pntr_app_sdl_mouse_button(event->button.button);
+            if (button != PNTR_APP_MOUSE_BUTTON_UNKNOWN) {
+                pntrEvent.type = (event->type == SDL_EVENT_MOUSE_BUTTON_DOWN) ? PNTR_APP_EVENTTYPE_MOUSE_BUTTON_DOWN : PNTR_APP_EVENTTYPE_MOUSE_BUTTON_UP;
+                pntrEvent.mouseButton = button;
+                pntr_app_process_event(app, &pntrEvent);
+            }
+        }
+        break;
+
+        case SDL_EVENT_GAMEPAD_BUTTON_UP:
+        case SDL_EVENT_GAMEPAD_BUTTON_DOWN: {
+            int gamepad = pntr_app_sdl_gamepad_index(app, event->gbutton.which);
+            pntrEvent.gamepadButton = pntr_app_sdl_gamepad_button(event->gbutton.button);
+            if (gamepad >= 0 && pntrEvent.gamepadButton != PNTR_APP_GAMEPAD_BUTTON_UNKNOWN) {
+                pntrEvent.type = event->gbutton.down ? PNTR_APP_EVENTTYPE_GAMEPAD_BUTTON_DOWN : PNTR_APP_EVENTTYPE_GAMEPAD_BUTTON_UP;
+                pntrEvent.gamepad = gamepad;
+                pntr_app_process_event(app, &pntrEvent);
+            }
+        }
+        break;
+
+        case SDL_EVENT_GAMEPAD_ADDED:
+            pntr_app_sdl_gamepad_add(app, event->gdevice.which);
+        break;
+
+        case SDL_EVENT_GAMEPAD_REMOVED:
+            pntr_app_sdl_gamepad_remove(app, event->gdevice.which);
+        break;
+
+        case SDL_EVENT_KEY_DOWN:
+        case SDL_EVENT_KEY_UP:
+            // Don't process key repeats.
+            if (event->type == SDL_EVENT_KEY_DOWN && event->key.repeat) {
+                return SDL_APP_CONTINUE;
+            }
+
+            // Escape key quits.
+            if (event->key.key == SDLK_ESCAPE) {
+                return SDL_APP_SUCCESS;
+            }
+
+            // Save / Load
+            if (event->key.key == SDLK_F5) {
+                if (event->type == SDL_EVENT_KEY_UP) {
+                    pntrEvent.type = PNTR_APP_EVENTTYPE_SAVE;
+                    pntr_app_manual_save_load_data(app, &pntrEvent, PNTR_APP_SAVE_FILENAME);
+                }
+                return SDL_APP_CONTINUE;
+            }
+            else if (event->key.key == SDLK_F9) {
+                if (event->type == SDL_EVENT_KEY_UP) {
+                    pntrEvent.type = PNTR_APP_EVENTTYPE_LOAD;
+                    pntr_app_manual_save_load_data(app, &pntrEvent, PNTR_APP_SAVE_FILENAME);
+                }
+                return SDL_APP_CONTINUE;
+            }
+
+            // Fullscreen
+            if (event->key.key == SDLK_F11) {
+                if (event->type == SDL_EVENT_KEY_UP) {
+                    uint32_t windowFlags = SDL_GetWindowFlags(platform->window);
+                    if ((windowFlags & SDL_WINDOW_FULLSCREEN) == SDL_WINDOW_FULLSCREEN) {
+                        SDL_SetWindowFullscreen(platform->window, false);
+                    }
+                    else {
+                        SDL_SetWindowFullscreen(platform->window, true);
+                    }
+                    break;
+                }
+                return SDL_APP_CONTINUE;
+            }
+
+            pntrEvent.key = pntr_app_sdl_key(event->key.key);
+            if (pntrEvent.key != PNTR_APP_KEY_INVALID) {
+                pntrEvent.type = event->key.down ? PNTR_APP_EVENTTYPE_KEY_DOWN : PNTR_APP_EVENTTYPE_KEY_UP;
+                pntr_app_process_event(app, &pntrEvent);
+            }
+        break;
+
+        case SDL_EVENT_WINDOW_RESIZED:
+        case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
+            if (platform->texture != NULL) {
+                SDL_DestroyTexture(platform->texture);
+                platform->texture = NULL;
+            }
+        break;
+
+        case SDL_EVENT_DROP_FILE: {
+            pntrEvent.type = PNTR_APP_EVENTTYPE_FILE_DROPPED;
+            pntrEvent.fileDropped = event->drop.data;
+            if (pntrEvent.fileDropped != NULL) {
+                pntr_app_process_event(app, &pntrEvent);
+            }
+        }
+        break;
+    }
+
+    return SDL_APP_CONTINUE;
+}
+
+SDL_AppResult SDL_AppIterate(void *appstate) {
+    pntr_app* app = appstate;
+
+    // Update callback
+    if (pntr_app_platform_update_delta_time(app)) {
+        if (app->update != NULL) {
+            pntr_app_update_fps(app);
+            if (!app->update(app, app->screen)) {
+                return SDL_APP_SUCCESS;
+            }
+        }
+
+        // Roll the input state over for the next frame. SDL_AppEvent() delivers events before
+        // SDL_AppIterate(), so this has to happen after update() has had a chance to see them,
+        // rather than before the events like the other platforms do. It also has to stay inside
+        // the delta time check, so the iterations that skip update() don't discard an edge.
+        pntr_app_pre_events(app);
+    }
+
+    // Render
+    if (!pntr_app_platform_render(app)) {
+        return SDL_APP_SUCCESS;
+    }
+
+    return SDL_APP_CONTINUE;
+}
+
+void SDL_AppQuit(void* appstate, SDL_AppResult result) {
+    (void)result;
+    if (appstate != NULL) {
+        pntr_app_close((pntr_app*)appstate);
+        SDL_free(appstate);
+    }
+}
+
+/**
+ * Free the given memory pointer using SDL.
+ */
+void pntr_app_sdl_free(void* ptr) {
+    SDL_free(ptr);
+}
+
+/**
+ * Allocate memory using SDL's malloc.
+ */
+void* pntr_app_sdl_malloc(size_t size) {
+    return SDL_malloc(size);
+}
+
+/**
+ * Load a file using SDL.
+ */
+unsigned char* pntr_app_sdl_load_file(const char* fileName, unsigned int* bytesRead) {
+    size_t dataSize;
+    void* output = SDL_LoadFile(fileName, &dataSize);
+
+    if (bytesRead != NULL) {
+        if (output != NULL) {
+            *bytesRead = (unsigned int)dataSize;
+        }
+        else {
+            *bytesRead = 0;
+        }
+    }
+
+    return (unsigned char*)output;
+}
+
+/**
+ * Save a file using SDL.
+ */
+bool pntr_app_sdl_save_file(const char *fileName, const void *data, unsigned int bytesToWrite) {
+    return SDL_SaveFile(fileName, data, (size_t)bytesToWrite);
+}
 
 #ifndef PNTR_APP_LOG
     void pntr_app_sdl_log(pntr_app_log_type type, const char* message) {
@@ -88,31 +361,23 @@
     #define PNTR_APP_LOG pntr_app_sdl_log
 #endif
 
-typedef struct pntr_app_sdl_platform {
-    SDL_GameController* gameControllers[PNTR_APP_MAX_GAMEPADS];
-    SDL_Window* window;
-    SDL_Renderer* renderer;
-    SDL_Texture* texture;
-    uint64_t timerLastTime;
-} pntr_app_sdl_platform;
-
 pntr_app_gamepad_button pntr_app_sdl_gamepad_button(int button) {
     switch (button) {
-        case SDL_CONTROLLER_BUTTON_A: return PNTR_APP_GAMEPAD_BUTTON_A;
-        case SDL_CONTROLLER_BUTTON_B: return PNTR_APP_GAMEPAD_BUTTON_B;
-        case SDL_CONTROLLER_BUTTON_X: return PNTR_APP_GAMEPAD_BUTTON_X;
-        case SDL_CONTROLLER_BUTTON_Y: return PNTR_APP_GAMEPAD_BUTTON_Y;
-        case SDL_CONTROLLER_BUTTON_BACK: return PNTR_APP_GAMEPAD_BUTTON_SELECT;
-        case SDL_CONTROLLER_BUTTON_GUIDE: return PNTR_APP_GAMEPAD_BUTTON_MENU;
-        case SDL_CONTROLLER_BUTTON_START: return PNTR_APP_GAMEPAD_BUTTON_START;
-        case SDL_CONTROLLER_BUTTON_LEFTSTICK: return PNTR_APP_GAMEPAD_BUTTON_LEFT_THUMB;
-        case SDL_CONTROLLER_BUTTON_RIGHTSTICK: return PNTR_APP_GAMEPAD_BUTTON_RIGHT_THUMB;
-        case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: return PNTR_APP_GAMEPAD_BUTTON_LEFT_SHOULDER;
-        case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: return PNTR_APP_GAMEPAD_BUTTON_RIGHT_SHOULDER;
-        case SDL_CONTROLLER_BUTTON_DPAD_UP: return PNTR_APP_GAMEPAD_BUTTON_UP;
-        case SDL_CONTROLLER_BUTTON_DPAD_DOWN: return PNTR_APP_GAMEPAD_BUTTON_DOWN;
-        case SDL_CONTROLLER_BUTTON_DPAD_LEFT: return PNTR_APP_GAMEPAD_BUTTON_LEFT;
-        case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: return PNTR_APP_GAMEPAD_BUTTON_RIGHT;
+        case SDL_GAMEPAD_BUTTON_SOUTH: return PNTR_APP_GAMEPAD_BUTTON_A;
+        case SDL_GAMEPAD_BUTTON_EAST: return PNTR_APP_GAMEPAD_BUTTON_B;
+        case SDL_GAMEPAD_BUTTON_WEST: return PNTR_APP_GAMEPAD_BUTTON_X;
+        case SDL_GAMEPAD_BUTTON_NORTH: return PNTR_APP_GAMEPAD_BUTTON_Y;
+        case SDL_GAMEPAD_BUTTON_BACK: return PNTR_APP_GAMEPAD_BUTTON_SELECT;
+        case SDL_GAMEPAD_BUTTON_GUIDE: return PNTR_APP_GAMEPAD_BUTTON_MENU;
+        case SDL_GAMEPAD_BUTTON_START: return PNTR_APP_GAMEPAD_BUTTON_START;
+        case SDL_GAMEPAD_BUTTON_LEFT_STICK: return PNTR_APP_GAMEPAD_BUTTON_LEFT_THUMB;
+        case SDL_GAMEPAD_BUTTON_RIGHT_STICK: return PNTR_APP_GAMEPAD_BUTTON_RIGHT_THUMB;
+        case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: return PNTR_APP_GAMEPAD_BUTTON_LEFT_SHOULDER;
+        case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: return PNTR_APP_GAMEPAD_BUTTON_RIGHT_SHOULDER;
+        case SDL_GAMEPAD_BUTTON_DPAD_UP: return PNTR_APP_GAMEPAD_BUTTON_UP;
+        case SDL_GAMEPAD_BUTTON_DPAD_DOWN: return PNTR_APP_GAMEPAD_BUTTON_DOWN;
+        case SDL_GAMEPAD_BUTTON_DPAD_LEFT: return PNTR_APP_GAMEPAD_BUTTON_LEFT;
+        case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: return PNTR_APP_GAMEPAD_BUTTON_RIGHT;
     }
     return PNTR_APP_GAMEPAD_BUTTON_UNKNOWN;
 }
@@ -122,15 +387,17 @@ pntr_app_mouse_button pntr_app_sdl_mouse_button(int button) {
         case SDL_BUTTON_LEFT: return PNTR_APP_MOUSE_BUTTON_LEFT;
         case SDL_BUTTON_MIDDLE: return PNTR_APP_MOUSE_BUTTON_MIDDLE;
         case SDL_BUTTON_RIGHT: return PNTR_APP_MOUSE_BUTTON_RIGHT;
+        case SDL_BUTTON_X1: return PNTR_APP_MOUSE_BUTTON_X1;
+        case SDL_BUTTON_X2: return PNTR_APP_MOUSE_BUTTON_X2;
         default:
             return PNTR_APP_MOUSE_BUTTON_UNKNOWN;
     }
 }
 
-pntr_app_key pntr_app_sdl_key(SDL_KeyCode key) {
+pntr_app_key pntr_app_sdl_key(SDL_Keycode key) {
     switch (key) {
         case SDLK_SPACE: return PNTR_APP_KEY_SPACE;
-        case SDLK_QUOTE: return PNTR_APP_KEY_APOSTROPHE;
+        case SDLK_APOSTROPHE: return PNTR_APP_KEY_APOSTROPHE;
         case SDLK_COMMA: return PNTR_APP_KEY_COMMA;
         case SDLK_MINUS: return PNTR_APP_KEY_MINUS;
         case SDLK_PERIOD: return PNTR_APP_KEY_PERIOD;
@@ -147,36 +414,36 @@ pntr_app_key pntr_app_sdl_key(SDL_KeyCode key) {
         case SDLK_9: return PNTR_APP_KEY_9;
         case SDLK_SEMICOLON: return PNTR_APP_KEY_SEMICOLON;
         case SDLK_EQUALS: return PNTR_APP_KEY_EQUAL;
-        case SDLK_a: return PNTR_APP_KEY_A;
-        case SDLK_b: return PNTR_APP_KEY_B;
-        case SDLK_c: return PNTR_APP_KEY_C;
-        case SDLK_d: return PNTR_APP_KEY_D;
-        case SDLK_e: return PNTR_APP_KEY_E;
-        case SDLK_f: return PNTR_APP_KEY_F;
-        case SDLK_g: return PNTR_APP_KEY_G;
-        case SDLK_h: return PNTR_APP_KEY_H;
-        case SDLK_i: return PNTR_APP_KEY_I;
-        case SDLK_j: return PNTR_APP_KEY_J;
-        case SDLK_k: return PNTR_APP_KEY_K;
-        case SDLK_l: return PNTR_APP_KEY_L;
-        case SDLK_m: return PNTR_APP_KEY_M;
-        case SDLK_n: return PNTR_APP_KEY_N;
-        case SDLK_o: return PNTR_APP_KEY_O;
-        case SDLK_p: return PNTR_APP_KEY_P;
-        case SDLK_q: return PNTR_APP_KEY_Q;
-        case SDLK_r: return PNTR_APP_KEY_R;
-        case SDLK_s: return PNTR_APP_KEY_S;
-        case SDLK_t: return PNTR_APP_KEY_T;
-        case SDLK_u: return PNTR_APP_KEY_U;
-        case SDLK_v: return PNTR_APP_KEY_V;
-        case SDLK_w: return PNTR_APP_KEY_W;
-        case SDLK_x: return PNTR_APP_KEY_X;
-        case SDLK_y: return PNTR_APP_KEY_Y;
-        case SDLK_z: return PNTR_APP_KEY_Z;
+        case SDLK_A: return PNTR_APP_KEY_A;
+        case SDLK_B: return PNTR_APP_KEY_B;
+        case SDLK_C: return PNTR_APP_KEY_C;
+        case SDLK_D: return PNTR_APP_KEY_D;
+        case SDLK_E: return PNTR_APP_KEY_E;
+        case SDLK_F: return PNTR_APP_KEY_F;
+        case SDLK_G: return PNTR_APP_KEY_G;
+        case SDLK_H: return PNTR_APP_KEY_H;
+        case SDLK_I: return PNTR_APP_KEY_I;
+        case SDLK_J: return PNTR_APP_KEY_J;
+        case SDLK_K: return PNTR_APP_KEY_K;
+        case SDLK_L: return PNTR_APP_KEY_L;
+        case SDLK_M: return PNTR_APP_KEY_M;
+        case SDLK_N: return PNTR_APP_KEY_N;
+        case SDLK_O: return PNTR_APP_KEY_O;
+        case SDLK_P: return PNTR_APP_KEY_P;
+        case SDLK_Q: return PNTR_APP_KEY_Q;
+        case SDLK_R: return PNTR_APP_KEY_R;
+        case SDLK_S: return PNTR_APP_KEY_S;
+        case SDLK_T: return PNTR_APP_KEY_T;
+        case SDLK_U: return PNTR_APP_KEY_U;
+        case SDLK_V: return PNTR_APP_KEY_V;
+        case SDLK_W: return PNTR_APP_KEY_W;
+        case SDLK_X: return PNTR_APP_KEY_X;
+        case SDLK_Y: return PNTR_APP_KEY_Y;
+        case SDLK_Z: return PNTR_APP_KEY_Z;
         case SDLK_LEFTBRACKET: return PNTR_APP_KEY_LEFT_BRACKET;
         case SDLK_BACKSLASH: return PNTR_APP_KEY_BACKSLASH;
         case SDLK_RIGHTBRACKET: return PNTR_APP_KEY_RIGHT_BRACKET;
-        case SDLK_UNKNOWN: return PNTR_APP_KEY_GRAVE_ACCENT;
+        case SDLK_GRAVE: return PNTR_APP_KEY_GRAVE_ACCENT;
         case SDLK_ESCAPE: return PNTR_APP_KEY_ESCAPE;
         case SDLK_RETURN: return PNTR_APP_KEY_ENTER;
         case SDLK_TAB: return PNTR_APP_KEY_TAB;
@@ -242,42 +509,26 @@ pntr_app_key pntr_app_sdl_key(SDL_KeyCode key) {
         case SDLK_RSHIFT: return PNTR_APP_KEY_RIGHT_SHIFT;
         case SDLK_RCTRL: return PNTR_APP_KEY_RIGHT_CONTROL;
         case SDLK_RALT: return PNTR_APP_KEY_RIGHT_ALT;
+        case SDLK_LGUI: return PNTR_APP_KEY_LEFT_SUPER;
+        case SDLK_RGUI: return PNTR_APP_KEY_RIGHT_SUPER;
         case SDLK_MENU: return PNTR_APP_KEY_MENU;
+        default:
+            return PNTR_APP_KEY_INVALID;
     }
 
     return PNTR_APP_KEY_INVALID;
 }
 
-// Random Number Generator
-#include "extensions/pntr_app_random_stdlib.h"
-
-SDL_Rect pntr_app_platform_get_destination(pntr_image* screen, pntr_app_sdl_platform* platform, SDL_Rect* outRect) {
-    // Find the aspect ratio.
-    float aspect = (float)screen->width / (float)screen->height;
-    if (aspect <= 0) {
-        aspect = (float)screen->height / (float)screen->width;
-    }
-
+void pntr_app_platform_get_destination(pntr_image* screen, pntr_app_sdl_platform* platform, SDL_FRect* outRect) {
     int windowWidth;
     int windowHeight;
-    SDL_GetRendererOutputSize(platform->renderer, &windowWidth, &windowHeight);
+    SDL_GetRenderOutputSize(platform->renderer, &windowWidth, &windowHeight);
 
-    // Calculate the optimal width/height to display in the screen size.
-    float height = (float)windowHeight;
-    float width = height * aspect;
-    if (width > windowWidth) {
-        height = (float)windowWidth / aspect;
-        width = windowWidth;
-    }
-
-    // Draw the texture in the middle of the screen.
-    outRect->x = (windowWidth - width) / 2;
-    outRect->y = (windowHeight - height) / 2;
-    outRect->w = width;
-    outRect->h = height;
+    pntr_app_letterbox(screen->width, screen->height, windowWidth, windowHeight,
+        &outRect->x, &outRect->y, &outRect->w, &outRect->h);
 }
 
-void pntr_app_render_surface(pntr_app* app, pntr_app_sdl_platform* platform) {
+void pntr_app_platform_render_surface(pntr_app* app, pntr_app_sdl_platform* platform) {
     void* pixels;
     int pitch;
     if (platform->renderer == NULL) {
@@ -297,10 +548,11 @@ void pntr_app_render_surface(pntr_app* app, pntr_app_sdl_platform* platform) {
             SDL_RenderPresent(platform->renderer);
             return;
         }
+        SDL_SetTextureScaleMode(platform->texture, SDL_SCALEMODE_NEAREST);
     }
 
     // Update the Texture
-    if (SDL_LockTexture(platform->texture, NULL, &pixels, &pitch) != 0) {
+    if (!SDL_LockTexture(platform->texture, NULL, &pixels, &pitch)) {
         SDL_RenderClear(platform->renderer);
         SDL_RenderPresent(platform->renderer);
         return;
@@ -313,156 +565,96 @@ void pntr_app_render_surface(pntr_app* app, pntr_app_sdl_platform* platform) {
     }
     SDL_UnlockTexture(platform->texture);
 
-    SDL_Rect dstRect;
+    SDL_FRect dstRect;
     pntr_app_platform_get_destination(app->screen, platform, &dstRect);
 
     SDL_RenderClear(platform->renderer);
-    SDL_RenderCopy(platform->renderer, platform->texture, NULL, &dstRect);
+    SDL_RenderTexture(platform->renderer, platform->texture, NULL, &dstRect);
     SDL_RenderPresent(platform->renderer);
 }
 
-
-void pntr_app_platform_fix_mouse_coordinates(pntr_app* app, pntr_app_event* event, int x, int y) {
-    SDL_Rect dstRect;
+void pntr_app_platform_fix_mouse_coordinates(pntr_app* app, pntr_app_event* event, SDL_Window* window, SDL_MouseMotionEvent* mouseMotion) {
+    SDL_FRect dstRect;
     pntr_app_platform_get_destination(app->screen, app->platform, &dstRect);
 
-    event->mouseX = (x - dstRect.x) * app->screen->width / dstRect.w;
-    event->mouseY = (y - dstRect.y) * app->screen->height / dstRect.h;
-}
-
-bool pntr_app_events(pntr_app* app) {
-    if (app == NULL || app->platform == NULL) {
-        return false;
+    // Mouse motion is in window points, while the destination is in render pixels.
+    float density = SDL_GetWindowPixelDensity(window);
+    if (density <= 0.0f) {
+        density = 1.0f;
     }
 
-    pntr_app_sdl_platform* platform = (pntr_app_sdl_platform*)app->platform;
-    pntr_app_event pntrEvent;
-    SDL_Event event;
-
-    while (SDL_PollEvent(&event) != 0) {
-        switch (event.type) {
-            case SDL_QUIT:
-            case SDL_APP_TERMINATING:
-                return false;
-
-            case SDL_MOUSEMOTION: {
-                pntrEvent.type = PNTR_APP_EVENTTYPE_MOUSE_MOVE;
-                pntr_app_platform_fix_mouse_coordinates(app, &pntrEvent, event.motion.x, event.motion.y);
-                pntrEvent.mouseWheel = 0;
-                pntr_app_process_event(app, &pntrEvent);
-            }
-            break;
-
-            case SDL_MOUSEWHEEL: {
-                pntrEvent.type = PNTR_APP_EVENTTYPE_MOUSE_WHEEL;
-                pntrEvent.mouseWheel = event.wheel.y > 0 ? 1 : -1;
-                pntr_app_process_event(app, &pntrEvent);
-            }
-            break;
-
-            case SDL_MOUSEBUTTONDOWN:
-            case SDL_MOUSEBUTTONUP: {
-                pntr_app_mouse_button button = pntr_app_sdl_mouse_button(event.button.button);
-                if (button != PNTR_APP_MOUSE_BUTTON_UNKNOWN) {
-                    pntrEvent.type = (event.type == SDL_MOUSEBUTTONDOWN) ? PNTR_APP_EVENTTYPE_MOUSE_BUTTON_DOWN : PNTR_APP_EVENTTYPE_MOUSE_BUTTON_UP;
-                    pntrEvent.mouseButton = button;
-                    pntr_app_process_event(app, &pntrEvent);
-                }
-            }
-            break;
-
-            case SDL_CONTROLLERBUTTONDOWN:
-            case SDL_CONTROLLERBUTTONUP: {
-                pntrEvent.gamepadButton = pntr_app_sdl_gamepad_button(event.cbutton.button);
-                if (pntrEvent.gamepadButton != PNTR_APP_GAMEPAD_BUTTON_UNKNOWN) {
-                    pntrEvent.type = (event.cbutton.state == SDL_PRESSED) ? PNTR_APP_EVENTTYPE_GAMEPAD_BUTTON_DOWN : PNTR_APP_EVENTTYPE_GAMEPAD_BUTTON_UP;
-                    pntrEvent.gamepad = event.cbutton.which;
-                    pntr_app_process_event(app, &pntrEvent);
-                }
-            }
-            break;
-
-            case SDL_KEYDOWN:
-            case SDL_KEYUP: {
-                // Don't process key repeats.
-                if (event.type == SDL_KEYDOWN && event.key.repeat == 1) {
-                    return true;
-                }
-
-                // Escape key quits.
-                if (event.key.keysym.sym == SDLK_ESCAPE) {
-                    return false;
-                }
-
-                // Fullscreen
-                if (event.key.keysym.sym == SDLK_F11) {
-                    if (event.type == SDL_KEYUP) {
-                        uint32_t windowFlags = SDL_GetWindowFlags(platform->window);
-                        if ((windowFlags & SDL_WINDOW_FULLSCREEN_DESKTOP) == SDL_WINDOW_FULLSCREEN_DESKTOP) {
-                            SDL_SetWindowFullscreen(platform->window, 0);
-                        }
-                        else {
-                            SDL_SetWindowFullscreen(platform->window, SDL_WINDOW_FULLSCREEN_DESKTOP);
-                        }
-                        break;
-                    }
-                    else {
-                        break;
-                    }
-                }
-
-                pntrEvent.key = pntr_app_sdl_key(event.key.keysym.sym);
-                if (pntrEvent.key != PNTR_APP_KEY_INVALID) {
-                    pntrEvent.type = (event.type == SDL_KEYDOWN) ? PNTR_APP_EVENTTYPE_KEY_DOWN : PNTR_APP_EVENTTYPE_KEY_UP;
-                    pntr_app_process_event(app, &pntrEvent);
-                }
-            }
-            break;
-
-            case SDL_WINDOWEVENT: {
-                switch (event.window.event) {
-                    case SDL_WINDOWEVENT_RESIZED:
-                    case SDL_WINDOWEVENT_SIZE_CHANGED:
-                    case SDL_WINDOWEVENT_EXPOSED: {
-                        if (platform->texture != NULL) {
-                            SDL_DestroyTexture(platform->texture);
-                            platform->texture = NULL;
-                        }
-                    }
-                    break;
-                }
-            }
-            break;
-
-            case SDL_DROPFILE: {
-                pntrEvent.type = PNTR_APP_EVENTTYPE_FILE_DROPPED;
-                pntrEvent.fileDropped = event.drop.file;
-                if (pntrEvent.fileDropped != NULL) {
-                    pntr_app_process_event(app, &pntrEvent);
-                }
-            }
-            break;
+    if (SDL_GetWindowRelativeMouseMode(window)) {
+        // Scale the movement from window points to screen pixels.
+        event->mouseX = app->mouseX;
+        event->mouseY = app->mouseY;
+        if (dstRect.w > 0 && dstRect.h > 0) {
+            event->mouseDeltaX = mouseMotion->xrel * density * (float)app->screen->width / dstRect.w;
+            event->mouseDeltaY = mouseMotion->yrel * density * (float)app->screen->height / dstRect.h;
         }
     }
-
-    return true;
+    else {
+        event->mouseX = mouseMotion->x * density;
+        event->mouseY = mouseMotion->y * density;
+        pntr_app_unproject_mouse(app->screen->width, app->screen->height,
+            dstRect.x, dstRect.y, dstRect.w, dstRect.h,
+            &event->mouseX, &event->mouseY);
+    }
 }
+
+#ifndef PNTR_APP_SHOW_MOUSE
+    bool pntr_app_platform_show_mouse(pntr_app* app, bool show) {
+        pntr_app_sdl_platform* platform = (pntr_app_sdl_platform*)app->platform;
+
+        // Hiding the mouse locks it to the window and reports relative movement.
+        if (platform != NULL && platform->window != NULL) {
+            SDL_SetWindowRelativeMouseMode(platform->window, !show);
+        }
+
+        if (show) {
+            return SDL_ShowCursor();
+        }
+
+        return SDL_HideCursor();
+    }
+    #define PNTR_APP_SHOW_MOUSE pntr_app_platform_show_mouse
+#endif
+
+#ifndef PNTR_APP_SET_CLIPBOARD
+    void pntr_app_platform_set_clipboard(pntr_app* app, const char* text) {
+        (void)app;
+        SDL_SetClipboardText(text);
+    }
+    #define PNTR_APP_SET_CLIPBOARD pntr_app_platform_set_clipboard
+#endif
+
+#ifndef PNTR_APP_CLIPBOARD
+    const char* pntr_app_platform_clipboard(pntr_app* app) {
+        (void)app;
+        if (!SDL_HasClipboardText()) {
+            return NULL;
+        }
+
+        // Don't need to copy the string since SDL creates the memory for us.
+        return SDL_GetClipboardText();
+    }
+    #define PNTR_APP_CLIPBOARD pntr_app_platform_clipboard
+#endif
 
 /**
  * Pushes the given image to the screen.
  */
-bool pntr_app_render(pntr_app* app) {
+bool pntr_app_platform_render(pntr_app* app) {
     if (app == NULL || app->screen == NULL || app->platform == NULL) {
         return false;
     }
 
     pntr_app_sdl_platform* platform = (pntr_app_sdl_platform*)app->platform;
-    pntr_app_render_surface(app, platform);
+    pntr_app_platform_render_surface(app, platform);
 
     return true;
 }
 
-bool pntr_app_init(pntr_app* app) {
+bool pntr_app_platform_init(pntr_app* app) {
     if (app == NULL) {
         return false;
     }
@@ -475,22 +667,21 @@ bool pntr_app_init(pntr_app* app) {
     }
 
     // SDL_Init
-    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_GAMECONTROLLER | SDL_INIT_AUDIO) < 0) {
+    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_GAMEPAD | SDL_INIT_AUDIO)) {
         pntr_unload_memory(platform);
         app->platform = NULL;
         return false;
     }
 
     // Window and Renderer
-    if (SDL_CreateWindowAndRenderer(app->width * 2, app->height * 2, SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE, &platform->window, &platform->renderer) == -1) {
+    if (!SDL_CreateWindowAndRenderer(app->title, app->width * 2, app->height * 2, SDL_WINDOW_RESIZABLE, &platform->window, &platform->renderer)) {
         SDL_Quit();
         pntr_unload_memory(platform);
         app->platform = NULL;
         return false;
     }
 
-    // Window Title
-    SDL_SetWindowTitle(platform->window, app->title);
+    SDL_SetWindowMinimumSize(platform->window, 50, 50);
 
     // Texture
     platform->texture = SDL_CreateTexture(platform->renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, app->width, app->height);
@@ -502,43 +693,44 @@ bool pntr_app_init(pntr_app* app) {
         app->platform = NULL;
         return false;
     }
+    SDL_SetTextureScaleMode(platform->texture, SDL_SCALEMODE_NEAREST);
 
     // GamePads
-    for (int i = 0; i < 4; i++) {
-        if (SDL_IsGameController(i)) {
-            platform->gameControllers[i] = SDL_GameControllerOpen(i);
+    int gamepadCount = 0;
+    SDL_JoystickID* gamepadIds = SDL_GetGamepads(&gamepadCount);
+    if (gamepadIds != NULL) {
+        for (int i = 0; i < gamepadCount; i++) {
+            pntr_app_sdl_gamepad_add(app, gamepadIds[i]);
         }
+        SDL_free(gamepadIds);
     }
 
-    // Audio
-    #ifdef PNTR_APP_SDL_MIXER
-        #define PNTR_APP_AUDIO_FREQUENCY 44100
-        #define PNTR_APP_AUDIO_FORMAT MIX_DEFAULT_FORMAT
-        #define PNTR_APP_AUDIO_CHANNELS 2
-        #define PNTR_APP_AUDIO_CHUNKSIZE 1024
-        if (Mix_OpenAudio(PNTR_APP_AUDIO_FREQUENCY, PNTR_APP_AUDIO_FORMAT, PNTR_APP_AUDIO_CHANNELS, PNTR_APP_AUDIO_CHUNKSIZE) < 0) {
-            return false;
-        }
-    #endif
+    // Have SDL call SDL_AppIterate() at the desired framerate, rather than spinning the CPU.
+    if (app->fps > 0) {
+        char rate[16];
+        SDL_snprintf(rate, sizeof(rate), "%d", app->fps);
+        SDL_SetHint(SDL_HINT_MAIN_CALLBACK_RATE, rate);
+    }
 
     // Start the tick counter for the delta time.
-    platform->timerLastTime = SDL_GetTicks64();
-    //platform->timerLastTime = SDL_GetPerformanceCounter();
+    platform->timerLastTime = SDL_GetTicksNS();
+    platform->timerNextTime = platform->timerLastTime;
+
+    // Random Number Generator
+    pntr_app_random_set_seed(app, (uint64_t)SDL_GetPerformanceCounter());
 
     return true;
 }
 
-void pntr_app_close(pntr_app* app) {
+void pntr_app_platform_close(pntr_app* app) {
     if (app != NULL) {
         pntr_app_sdl_platform* platform = (pntr_app_sdl_platform*)app->platform;
         if (platform != NULL) {
             // Close Gamepads
-            for (int i = 0; i < 4; i++) {
+            for (int i = 0; i < PNTR_APP_MAX_GAMEPADS; i++) {
                 if (platform->gameControllers[i] != NULL) {
-                    if (SDL_IsGameController(i)) {
-                        SDL_GameControllerClose(platform->gameControllers[i]);
-                        platform->gameControllers[i] = NULL;
-                    }
+                    SDL_CloseGamepad(platform->gameControllers[i]);
+                    platform->gameControllers[i] = NULL;
                 }
             }
 
@@ -561,15 +753,6 @@ void pntr_app_close(pntr_app* app) {
         }
     }
 
-    // Audio
-    #ifdef PNTR_APP_SDL_MIXER
-        Mix_HaltChannel(-1);
-        Mix_CloseAudio();
-    #else
-        SDL_PauseAudio(1);
-        SDL_CloseAudio();
-    #endif
-
     // SDL
     SDL_Quit();
 }
@@ -579,107 +762,143 @@ void pntr_app_close(pntr_app* app) {
  *
  * @internal
  */
+static MIX_Mixer* pntr_app_sdl_mixer = NULL;
+
 typedef struct pntr_sound_sdl {
-    #ifdef PNTR_APP_SDL_MIXER
-        Mix_Chunk* chunk;
-        int channel;
-    #else
-        SDL_AudioSpec audioSpec;
-        Uint8* audio_buf;
-        Uint32 audio_len;
-        SDL_AudioDeviceID deviceId;
-    #endif
+    MIX_Audio* audio;
+    MIX_Track* track;
+    float volume;
 } pntr_sound_sdl;
 
-pntr_sound* pntr_load_sound_from_memory(pntr_app_sound_type type, unsigned char* data, unsigned int dataSize) {
+#ifndef PNTR_APP_LOAD_SOUND_FROM_MEMORY
+#define PNTR_APP_LOAD_SOUND_FROM_MEMORY pntr_app_sdl_load_sound_from_memory
+pntr_sound* pntr_app_sdl_load_sound_from_memory(pntr_app_sound_type type, unsigned char* data, unsigned int dataSize) {
+    (void)type;
     if (data == NULL || dataSize <= 0) {
         return NULL;
     }
 
-    SDL_RWops* rwops = SDL_RWFromMem(data, dataSize);
-    if (rwops == NULL) {
+    SDL_IOStream* io = SDL_IOFromMem(data, (size_t)dataSize);
+    if (io == NULL) {
         pntr_unload_file(data);
         return NULL;
     }
 
     pntr_sound_sdl* output = (pntr_sound_sdl*)pntr_load_memory(sizeof(pntr_sound_sdl));
     if (output == NULL) {
-        SDL_RWclose(rwops);
+        SDL_CloseIO(io);
         return NULL;
     }
 
-    #ifdef PNTR_APP_SDL_MIXER
-        Mix_Chunk* chunk = Mix_LoadWAV_RW(rwops, 1);
-        pntr_unload_file(data);
-        if (chunk == NULL) {
-            pntr_unload_memory(output);
-            return NULL;
-        }
+    MIX_Audio* mixAudio = MIX_LoadAudio_IO(pntr_app_sdl_mixer, io, true, true);
+    pntr_unload_file(data);
+    if (mixAudio == NULL) {
+        pntr_unload_memory(output);
+        return NULL;
+    }
 
-        output->chunk = chunk;
-        output->channel = -1;
-    #else
-        if (SDL_LoadWAV_RW(rwops,
-                1, // freesrc
-                &output->audioSpec,
-                &output->audio_buf,
-                &output->audio_len) == NULL) {
-            pntr_unload_file(data);
-            pntr_unload_memory(output);
-            return NULL;
-        }
-        output->deviceId = SDL_OpenAudioDevice(NULL, 0, &output->audioSpec, NULL, 0);
-    #endif
+    output->audio = mixAudio;
+    output->track = MIX_CreateTrack(pntr_app_sdl_mixer);
+    output->volume = 1.0f;
 
     return (pntr_sound*)output;
 }
+#endif
 
-void pntr_unload_sound(pntr_sound* sound) {
+#ifndef PNTR_APP_UNLOAD_SOUND
+#define PNTR_APP_UNLOAD_SOUND pntr_app_sdl_unload_sound
+void pntr_app_sdl_unload_sound(pntr_sound* sound) {
     if (sound == NULL) {
         return;
     }
 
     pntr_sound_sdl* audio = (pntr_sound_sdl*)sound;
-    #ifdef PNTR_APP_SDL_MIXER
-        Mix_FreeChunk(audio->chunk);
-    #else
-        SDL_CloseAudioDevice(audio->deviceId);
-        SDL_FreeWAV(audio->audio_buf);
-    #endif
+    MIX_DestroyTrack(audio->track);
+    MIX_DestroyAudio(audio->audio);
     pntr_unload_memory((void*)sound);
 }
+#endif
 
-void pntr_play_sound(pntr_sound* sound, bool loop) {
+#ifndef PNTR_APP_INIT_AUDIO
+#define PNTR_APP_INIT_AUDIO pntr_app_sdl_init_audio
+void pntr_app_sdl_init_audio(pntr_app* app) {
+    (void)app;
+    MIX_Init();
+    pntr_app_sdl_mixer = MIX_CreateMixerDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, NULL);
+}
+#endif
+
+#ifndef PNTR_APP_CLOSE_AUDIO
+#define PNTR_APP_CLOSE_AUDIO pntr_app_sdl_close_audio
+void pntr_app_sdl_close_audio(pntr_app* app) {
+    (void)app;
+    MIX_DestroyMixer(pntr_app_sdl_mixer);
+    pntr_app_sdl_mixer = NULL;
+    MIX_Quit();
+}
+#endif
+
+#ifndef PNTR_APP_PLAY_SOUND
+#define PNTR_APP_PLAY_SOUND pntr_app_sdl_play_sound
+void pntr_app_sdl_play_sound(pntr_sound* sound, bool loop) {
     if (sound == NULL) {
         return;
     }
 
     pntr_sound_sdl* audio = (pntr_sound_sdl*)sound;
-    #ifdef PNTR_APP_SDL_MIXER
-        audio->channel = Mix_PlayChannel(-1, audio->chunk, loop ? -1 : 0);
-    #else
-        // TODO: Add sound looping to SDL Queue Audio.
-        pntr_stop_sound(sound);
-        int success = SDL_QueueAudio(audio->deviceId, audio->audio_buf, audio->audio_len);
-        SDL_PauseAudioDevice(audio->deviceId, 0);
-    #endif
+    MIX_SetTrackAudio(audio->track, audio->audio);
+    if (loop) {
+        SDL_PropertiesID props = SDL_CreateProperties();
+        SDL_SetNumberProperty(props, MIX_PROP_PLAY_LOOPS_NUMBER, -1);
+        MIX_PlayTrack(audio->track, props);
+        SDL_DestroyProperties(props);
+    } else {
+        MIX_PlayTrack(audio->track, 0);
+    }
+    MIX_SetTrackGain(audio->track, audio->volume);
 }
+#endif
 
-void pntr_stop_sound(pntr_sound* sound) {
+#ifndef PNTR_APP_STOP_SOUND
+#define PNTR_APP_STOP_SOUND pntr_app_sdl_stop_sound
+void pntr_app_sdl_stop_sound(pntr_sound* sound) {
     if (sound == NULL) {
         return;
     }
 
     pntr_sound_sdl* audio = (pntr_sound_sdl*)sound;
-    #ifdef PNTR_APP_SDL_MIXER
-        if (audio->channel >= 0) {
-            Mix_Pause(audio->channel);
-            audio->channel = -1;
-        }
-    #else
-        SDL_ClearQueuedAudio(audio->deviceId);
-    #endif
+    if (audio->track != NULL) {
+        MIX_StopTrack(audio->track, 0);
+    }
 }
+#endif
+
+#ifndef PNTR_APP_SOUND_PLAYING
+#define PNTR_APP_SOUND_PLAYING pntr_app_sdl_sound_playing
+bool pntr_app_sdl_sound_playing(pntr_sound* sound) {
+    pntr_sound_sdl* audio = (pntr_sound_sdl*)sound;
+    if (audio != NULL && audio->track != NULL) {
+        return MIX_TrackPlaying(audio->track);
+    }
+
+    return false;
+}
+#endif
+
+#ifndef PNTR_APP_SET_VOLUME
+#define PNTR_APP_SET_VOLUME pntr_app_sdl_set_volume
+void pntr_app_sdl_set_volume(pntr_sound* sound, float volume) {
+    if (sound == NULL) {
+        return;
+    }
+
+    pntr_sound_sdl* audio = (pntr_sound_sdl*)sound;
+    audio->volume = volume;
+    if (audio->track != NULL) {
+        MIX_SetTrackGain(audio->track, volume);
+    }
+}
+#endif
 
 bool pntr_app_platform_update_delta_time(pntr_app* app) {
     if (app == NULL || app->platform == NULL) {
@@ -688,20 +907,31 @@ bool pntr_app_platform_update_delta_time(pntr_app* app) {
 
     pntr_app_sdl_platform* platform = app->platform;
 
-    uint64_t now = SDL_GetTicks64();
-    uint64_t delta = now - platform->timerLastTime;
+    Uint64 now = SDL_GetTicksNS();
 
-    // Calculate if it's time to update
-    if (app->fps <= 0 || (delta > (1000.0f / (float)app->fps))) {
-        platform->timerLastTime = now;
-        app->deltaTime = (float)delta / 1000.0f;
-        return true;
+    // Calculate if it's time to update. SDL_HINT_MAIN_CALLBACK_RATE calls this about once a frame,
+    // give or take some jitter, so let it come in a little early, and keep to a schedule so that
+    // the updates still average out to app->fps.
+    if (app->fps > 0) {
+        uint64_t frame = SDL_NS_PER_SECOND / (uint64_t)app->fps;
+        if (now + frame / 4 < platform->timerNextTime) {
+            return false;
+        }
+
+        platform->timerNextTime += frame;
+        if (platform->timerNextTime < now) {
+            platform->timerNextTime = now + frame;
+        }
     }
 
-    return false;
+    app->deltaTime = (float)(now - platform->timerLastTime) / 1000000000.0f;
+    platform->timerLastTime = now;
+    return true;
 }
 
-PNTR_APP_API void pntr_app_set_icon(pntr_app* app, pntr_image* icon) {
+#ifndef PNTR_APP_SET_ICON
+#define PNTR_APP_SET_ICON pntr_app_sdl_set_icon
+void pntr_app_sdl_set_icon(pntr_app* app, pntr_image* icon) {
     if (app == NULL || icon == NULL || app->platform == NULL) {
         return;
     }
@@ -711,19 +941,21 @@ PNTR_APP_API void pntr_app_set_icon(pntr_app* app, pntr_image* icon) {
         return;
     }
 
-    SDL_Surface* sdlIcon = SDL_CreateRGBSurfaceWithFormatFrom(icon->data, icon->width, icon->height, 4, icon->pitch, SDL_PIXELFORMAT_ARGB8888);
+    SDL_Surface* sdlIcon = SDL_CreateSurfaceFrom(icon->width, icon->height, SDL_PIXELFORMAT_ARGB8888, icon->data, icon->pitch);
     if (sdlIcon != NULL) {
         SDL_SetWindowIcon(platform->window, sdlIcon);
-        SDL_FreeSurface(sdlIcon);
+        SDL_DestroySurface(sdlIcon);
     }
 }
+#endif
 
-PNTR_APP_API void pntr_app_set_title(pntr_app* app, const char* title) {
-    if (app == NULL || title == NULL || app->platform == NULL) {
+#ifndef PNTR_APP_SET_TITLE
+#define PNTR_APP_SET_TITLE pntr_app_platform_set_title
+void pntr_app_platform_set_title(pntr_app* app, const char* title) {
+    if (app->platform == NULL) {
         return;
     }
 
-    app->title = title;
     pntr_app_sdl_platform* platform = app->platform;
     if (platform->window == NULL) {
         return;
@@ -731,8 +963,9 @@ PNTR_APP_API void pntr_app_set_title(pntr_app* app, const char* title) {
 
     SDL_SetWindowTitle(platform->window, title);
 }
+#endif
 
-bool _pntr_app_platform_set_size(pntr_app* app, int width, int height) {
+bool pntr_app_platform_set_size(pntr_app* app, int width, int height) {
     if (app == NULL || app->platform == NULL) {
         return false;
     }
@@ -752,3 +985,7 @@ bool _pntr_app_platform_set_size(pntr_app* app, int width, int height) {
 
     return true;
 }
+
+#endif  // PNTR_APP_SDL_IMPLEMENTATION_ONCE
+#endif  // PNTR_APP_IMPLEMENTATION && !PNTR_APP_HEADER_ONLY
+#endif  // PNTR_APP_SDL

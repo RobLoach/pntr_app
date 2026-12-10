@@ -1,38 +1,133 @@
+#ifdef PNTR_APP_LIBRETRO
+#ifndef PNTR_APP_LIBRETRO_H__
+#define PNTR_APP_LIBRETRO_H__
+
+// Platform capabilities, reported by pntr_app_has_feature().
+// No file drop; the frontend loads content instead.
+#define PNTR_APP_HAS_KEYBOARD
+#define PNTR_APP_HAS_MOUSE
+#define PNTR_APP_HAS_GAMEPAD
+#define PNTR_APP_HAS_SAVE_LOAD
+#define PNTR_APP_HAS_CHEAT
+
 #include <stdarg.h> // va_start, va_end
-#include <string.h> // memset, strstr
+#include <string.h> // memset
 #include <stdio.h>  // vfprintf
-#include <math.h>
-#include <stdlib.h>
+#include <time.h>   // time()
 
 #ifndef PNTR_APP_LIBRETRO_H
-#define PNTR_APP_LIBRETRO_H "libretro.h"
-#endif
+    #define PNTR_APP_LIBRETRO_H "libretro.h"
+#endif  // PNTR_APP_LIBRETRO_H
 #include PNTR_APP_LIBRETRO_H
+
+// libretro has its own entry point
+#ifndef PNTR_APP_NO_ENTRY
+    #define PNTR_APP_NO_ENTRY
+#endif  // PNTR_APP_NO_ENTRY
+
+typedef struct pntr_app_libretro_platform {
+    // Input
+    int16_t mouseButtonState[PNTR_APP_MOUSE_BUTTON_LAST];
+    int16_t mouseX;
+    int16_t mouseY;
+    int16_t gamepadState[PNTR_APP_MAX_GAMEPADS][PNTR_APP_GAMEPAD_BUTTON_LAST];
+    bool mouseHidden;
+    bool inputBitmasks;
+
+    // Audio
+    float* audioSamples;
+    int16_t* audioSamples2;
+    int audioBufferSize;
+    bool audioEnabled;
+
+    // The loaded sounds, so the mixer's stop callback can find the sound it stopped.
+    struct pntr_sound_libretro* sounds;
+} pntr_app_libretro_platform;
+
+/**
+ * Retrieve the environment callback from libretro.
+ *
+ * @param app The associated pntr_app application. This call be NULL to get the global state.
+ *
+ * @return The environment callback.
+ */
+retro_environment_t pntr_app_libretro_environ_cb(pntr_app* app);
+
+#endif  // PNTR_APP_LIBRETRO_H__
+
+#if defined(PNTR_APP_IMPLEMENTATION) && !defined(PNTR_APP_HEADER_ONLY)
+#ifndef PNTR_APP_LIBRETRO_IMPLEMENTATION_ONCE
+#define PNTR_APP_LIBRETRO_IMPLEMENTATION_ONCE
+
+#include "external/pico_b64.h"
 
 #include "audio/audio_mixer.h"
 #include "audio/audio_resampler.h"
 #include "audio/conversion/float_to_s16.h"
-
-// libretro has its own entry point
-#define PNTR_APP_NO_ENTRY
 
 // Audio sample size
 #ifndef PNTR_APP_LIBRETRO_SAMPLES
     #define PNTR_APP_LIBRETRO_SAMPLES 48000
 #endif
 
-pntr_app* pntr_app_libretro;
+static pntr_app* pntr_app_libretro;
+static retro_video_refresh_t video_cb;
+static retro_audio_sample_t audio_cb;
+static retro_audio_sample_batch_t audio_batch_cb;
+static retro_environment_t environ_cb;
+static retro_input_poll_t input_poll_cb;
+static retro_input_state_t input_state_cb;
+
+// Whether the frontend accepted the frame time and audio callbacks. Not every frontend
+// supports them, so retro_run() has to cover the work itself when they're missing.
+static bool pntr_app_libretro_frame_time_available = false;
+static bool pntr_app_libretro_audio_callback_available = false;
+
+/**
+ * Internal structure to handle libretro audio.
+ *
+ * @internal
+ */
+typedef struct pntr_sound_libretro {
+    audio_mixer_sound_t* sound;
+    audio_mixer_voice_t* voice;
+    float volume;
+    bool playing;
+    struct pntr_sound_libretro* next;
+} pntr_sound_libretro;
+
+/**
+ * Retrieves the running app's list of loaded sounds.
+ *
+ * audio_mixer_sound_t is private to libretro-common, so sounds are found through this list instead.
+ *
+ * @internal
+ */
+static pntr_sound_libretro** pntr_app_libretro_sounds(void) {
+    if (pntr_app_libretro == NULL || pntr_app_libretro->platform == NULL) {
+        return NULL;
+    }
+    return &((pntr_app_libretro_platform*)pntr_app_libretro->platform)->sounds;
+}
 
 static struct retro_log_callback logging;
 static retro_log_printf_t log_cb;
-struct retro_vfs_interface* vfs;
 
 #ifndef PNTR_LOAD_FILE
     /**
      * Load a file using libretro's virtual file system.
      */
     unsigned char* pntr_app_libretro_load_file(const char* fileName, unsigned int* bytesRead) {
+        struct retro_vfs_interface* vfs = NULL;
+        struct retro_vfs_interface_info vfs_interface_info;
+        vfs_interface_info.required_interface_version = 1;
+        vfs_interface_info.iface = NULL;
+        if (environ_cb(RETRO_ENVIRONMENT_GET_VFS_INTERFACE, &vfs_interface_info)) {
+            vfs = vfs_interface_info.iface;
+        }
+
         if (vfs == NULL) {
+            pntr_app_log(PNTR_APP_LOG_ERROR, "[pntr] Failed to retrieve libretro Virtual File System");
             return NULL;
         }
 
@@ -82,7 +177,16 @@ struct retro_vfs_interface* vfs;
      * Save a file using libretro's file system.
      */
     bool pntr_app_libretro_save_file(const char *fileName, const void *data, unsigned int bytesToWrite) {
+        struct retro_vfs_interface* vfs = NULL;
+        struct retro_vfs_interface_info vfs_interface_info;
+        vfs_interface_info.required_interface_version = 1;
+        vfs_interface_info.iface = NULL;
+        if (environ_cb(RETRO_ENVIRONMENT_GET_VFS_INTERFACE, &vfs_interface_info)) {
+            vfs = vfs_interface_info.iface;
+        }
+
         if (vfs == NULL) {
+            pntr_app_log(PNTR_APP_LOG_ERROR, "[pntr] Failed to retrieve libretro Virtual File System");
             return false;
         }
 
@@ -107,21 +211,6 @@ struct retro_vfs_interface* vfs;
     }
     #define PNTR_SAVE_FILE(fileName, data, bytesToWrite) pntr_app_libretro_save_file(fileName, data, bytesToWrite)
 #endif
-
-typedef struct pntr_app_libretro_platform {
-    int16_t mouseButtonState[PNTR_APP_MOUSE_BUTTON_LAST];
-    int16_t mouseX;
-    int16_t mouseY;
-    int16_t gamepadState[PNTR_APP_MAX_GAMEPADS][PNTR_APP_GAMEPAD_BUTTON_LAST];
-
-    float* audioSamples;
-    int16_t* audioSamples2;
-    int audioBufferSize;
-    bool audioEnabled;
-} pntr_app_libretro_platform;
-
-// Random Number Generator
-#include "extensions/pntr_app_random_stdlib.h"
 
 pntr_app_gamepad_button pntr_app_libretro_gamepad_button(int button) {
     switch (button) {
@@ -154,7 +243,7 @@ pntr_app_key pntr_app_libretro_key(int key) {
         case RETROK_TAB: return PNTR_APP_KEY_TAB;
         //case RETROK_CLEAR: return PNTR_APP_KEY_CLEAR;
         case RETROK_RETURN: return PNTR_APP_KEY_ENTER;
-        //case RETROK_PAUSE: return PNTR_APP_KEY_PAUSE;
+        case RETROK_PAUSE: return PNTR_APP_KEY_PAUSE;
         case RETROK_ESCAPE: return PNTR_APP_KEY_ESCAPE;
         case RETROK_SPACE: return PNTR_APP_KEY_SPACE;
         // case RETROK_EXCLAIM: return PNTR_APP_KEY_EXCLAIM;
@@ -162,15 +251,15 @@ pntr_app_key pntr_app_libretro_key(int key) {
         // case RETROK_HASH: return PNTR_APP_KEY_HASH;
         // case RETROK_DOLLAR: return PNTR_APP_KEY_DOLLAR;
         // case RETROK_AMPERSAND: return PNTR_APP_KEY_AMPERSAND;
-        // case RETROK_QUOTE: return PNTR_APP_KEY_QUOTE;
+        case RETROK_QUOTE: return PNTR_APP_KEY_APOSTROPHE;
         // case RETROK_LEFTPAREN: return PNTR_APP_KEY_LEFTPAREN;
         // case RETROK_RIGHTPAREN: return PNTR_APP_KEY_RIGHTPAREN;
         // case RETROK_ASTERISK: return PNTR_APP_KEY_ASTERISK;
         // case RETROK_PLUS: return PNTR_APP_KEY_PLUS;
-        // case RETROK_COMMA: return PNTR_APP_KEY_COMMA;
-        // case RETROK_MINUS: return PNTR_APP_KEY_MINUS;
-        // case RETROK_PERIOD: return PNTR_APP_KEY_PERIOD;
-        // case RETROK_SLASH: return PNTR_APP_KEY_SLASH;
+        case RETROK_COMMA: return PNTR_APP_KEY_COMMA;
+        case RETROK_MINUS: return PNTR_APP_KEY_MINUS;
+        case RETROK_PERIOD: return PNTR_APP_KEY_PERIOD;
+        case RETROK_SLASH: return PNTR_APP_KEY_SLASH;
         case RETROK_0: return PNTR_APP_KEY_0;
         case RETROK_1: return PNTR_APP_KEY_1;
         case RETROK_2: return PNTR_APP_KEY_2;
@@ -183,7 +272,7 @@ pntr_app_key pntr_app_libretro_key(int key) {
         case RETROK_9: return PNTR_APP_KEY_9;
         //case RETROK_COLON: return PNTR_APP_KEY_COLON;
         case RETROK_SEMICOLON: return PNTR_APP_KEY_SEMICOLON;
-        case RETROK_LESS: return PNTR_APP_KEY_MINUS;
+        //case RETROK_LESS: return PNTR_APP_KEY_MINUS;
         case RETROK_EQUALS: return PNTR_APP_KEY_EQUAL;
         //case RETROK_GREATER: return PNTR_APP_KEY_GREATER;
         //case RETROK_QUESTION: return PNTR_APP_KEY_QUESTION;
@@ -193,7 +282,7 @@ pntr_app_key pntr_app_libretro_key(int key) {
         case RETROK_RIGHTBRACKET: return PNTR_APP_KEY_RIGHT_BRACKET;
         //case RETROK_CARET: return PNTR_APP_KEY_CARET;
         //case RETROK_UNDERSCORE: return PNTR_APP_KEY_UNDERSCORE;
-        //case RETROK_BACKQUOTE: return PNTR_APP_KEY_BACKQUOTE;
+        case RETROK_BACKQUOTE: return PNTR_APP_KEY_GRAVE_ACCENT;
         case RETROK_a: return PNTR_APP_KEY_A;
         case RETROK_b: return PNTR_APP_KEY_B;
         case RETROK_c: return PNTR_APP_KEY_C;
@@ -220,10 +309,10 @@ pntr_app_key pntr_app_libretro_key(int key) {
         case RETROK_x: return PNTR_APP_KEY_X;
         case RETROK_y: return PNTR_APP_KEY_Y;
         case RETROK_z: return PNTR_APP_KEY_Z;
-        //case RETROK_LEFTBRACE: return PNTR_APP_KEY_LEFT_BRACE;
+        case RETROK_LEFTBRACE: return PNTR_APP_KEY_LEFT_BRACKET;
         //case RETROK_BAR: return PNTR_APP_KEY_BAR;
-        //case RETROK_RIGHTBRACE: return PNTR_APP_KEY_RIGHT_BRACE;
-        //case RETROK_TILDE: return PNTR_APP_KEY_TILDE;
+        case RETROK_RIGHTBRACE: return PNTR_APP_KEY_RIGHT_BRACKET;
+        case RETROK_TILDE: return PNTR_APP_KEY_GRAVE_ACCENT;
         case RETROK_DELETE: return PNTR_APP_KEY_DELETE;
         case RETROK_KP0: return PNTR_APP_KEY_KP_0;
         case RETROK_KP1: return PNTR_APP_KEY_KP_1;
@@ -275,10 +364,12 @@ pntr_app_key pntr_app_libretro_key(int key) {
         case RETROK_LCTRL: return PNTR_APP_KEY_LEFT_CONTROL;
         case RETROK_RALT: return PNTR_APP_KEY_RIGHT_ALT;
         case RETROK_LALT: return PNTR_APP_KEY_LEFT_ALT;
-        // case RETROK_RMETA: return PNTR_APP_KEY_RMETA;
-        // case RETROK_LMETA: return PNTR_APP_KEY_LMETA;
-        // case RETROK_LSUPER: return PNTR_APP_KEY_LSUPER;
-        // case RETROK_RSUPER: return PNTR_APP_KEY_RSUPER;
+        case RETROK_RMETA: return PNTR_APP_KEY_RIGHT_SUPER;
+        case RETROK_LMETA: return PNTR_APP_KEY_LEFT_SUPER;
+        case RETROK_LSUPER: return PNTR_APP_KEY_LEFT_SUPER;
+        case RETROK_RSUPER: return PNTR_APP_KEY_RIGHT_SUPER;
+        case RETROK_PRINT: return PNTR_APP_KEY_PRINT_SCREEN;
+        case RETROK_MENU: return PNTR_APP_KEY_MENU;
     }
 
     return PNTR_APP_KEY_INVALID;
@@ -295,9 +386,9 @@ static void fallback_log(enum retro_log_level level, const char *fmt, ...) {
 #ifndef PNTR_APP_LOG
     void pntr_app_libretro_log(pntr_app_log_type type, const char* message) {
         #ifdef NDEBUG
-            if (type == PNTR_APP_LOG_DEBUG) {
-                return;
-            }
+        if (type == PNTR_APP_LOG_DEBUG) {
+            return;
+        }
         #endif
 
         enum retro_log_level logLevel;
@@ -305,7 +396,8 @@ static void fallback_log(enum retro_log_level level, const char *fmt, ...) {
             case PNTR_APP_LOG_INFO: logLevel = RETRO_LOG_INFO; break;
             case PNTR_APP_LOG_WARNING: logLevel = RETRO_LOG_WARN; break;
             case PNTR_APP_LOG_ERROR: logLevel = RETRO_LOG_ERROR; break;
-            case PNTR_APP_LOG_DEBUG: logLevel = RETRO_LOG_INFO; break;
+            case PNTR_APP_LOG_DEBUG: logLevel = RETRO_LOG_DEBUG; break;
+            default: logLevel = RETRO_LOG_INFO; break;
         }
 
         if (log_cb != NULL) {
@@ -331,44 +423,61 @@ unsigned retro_api_version(void) {
 }
 
 void retro_set_controller_port_device(unsigned port, unsigned device) {
-    log_cb(RETRO_LOG_INFO, "Plugging device %u into port %u.\n", device, port);
+    if (log_cb != NULL) {
+        log_cb(RETRO_LOG_INFO, "Plugging device %u into port %u.\n", device, port);
+    }
 }
 
 void retro_get_system_info(struct retro_system_info *info) {
-    memset(info, 0, sizeof(*info));
-    info->library_name     = "pntr_app";
+    if (info == NULL) {
+        return;
+    }
 
-    // TODO: See if this is an option.
+    memset(info, 0, sizeof(*info));
+
+    // Get the library name for the application.
     if (pntr_app_libretro == NULL) {
         char* argv[1];
         argv[0] = "pntr_app";
         pntr_app app = PNTR_APP_MAIN(1, argv);
         info->library_name = app.title;
+        info->valid_extensions = app.extensions;
+    }
+    else if (pntr_app_libretro->title != NULL) {
+        info->library_name = pntr_app_libretro->title;
+        info->valid_extensions = pntr_app_libretro->extensions;
     }
     else {
-        info->library_name = pntr_app_libretro->title;
+        info->library_name = "pntr_app";
+        info->valid_extensions = NULL;
     }
 
-    info->library_version  = "0.0.1";
+    // Grab a version from the application.
+    #ifndef PROJECT_VERSION
+        #define PROJECT_VERSION "0.0.1"
+    #endif
+    #ifndef GIT_VERSION
+        #define GIT_VERSION ""
+    #endif
+    info->library_version  = PROJECT_VERSION GIT_VERSION;
     info->need_fullpath    = false;
-    // TODO: Add valid_extensions to PNTR_APP_MAIN()
-    info->valid_extensions = NULL; // Anything is fine, we don't care.
 }
 
-static retro_video_refresh_t video_cb;
-static retro_audio_sample_t audio_cb;
-static retro_audio_sample_batch_t audio_batch_cb;
-static retro_environment_t environ_cb;
-static retro_input_poll_t input_poll_cb;
-static retro_input_state_t input_state_cb;
+retro_environment_t pntr_app_libretro_environ_cb(pntr_app* app) {
+    (void)app;
+    return environ_cb;
+}
 
 void retro_get_system_av_info(struct retro_system_av_info *info) {
     int fps = 60;
-    int width = 640;
-    int height = 480;
+    unsigned int width = 640;
+    unsigned int height = 480;
+
     if (pntr_app_libretro == NULL) {
-        char* argv[1];
-        argv[0] = "pntr_app";
+        char* argv[2] = {
+            "./pntr_app",
+            NULL
+        };
         pntr_app app = PNTR_APP_MAIN(1, argv);
         fps = app.fps;
         width = app.width;
@@ -376,13 +485,21 @@ void retro_get_system_av_info(struct retro_system_av_info *info) {
     }
     else {
         fps = pntr_app_libretro->fps;
-        width = pntr_app_libretro->width;
-        height = pntr_app_libretro->height;
+        width = (unsigned int)pntr_app_libretro->width;
+        height = (unsigned int)pntr_app_libretro->height;
     }
 
-    // TODO: libretro: Is the FPS correct?
+    if (height == 0) {
+        height = 480;
+    }
+
+    if (width == 0) {
+        width = 640;
+    }
+
+    // TODO: libretro: Allow for variable framerates with FPS 0.
     info->timing = (struct retro_system_timing) {
-        .fps = (fps > 0) ? (double)fps : 0.0,
+        .fps = (fps > 0) ? (double)fps : 60,
         .sample_rate = PNTR_APP_LIBRETRO_SAMPLES,
     };
     info->geometry = (struct retro_game_geometry) {
@@ -397,25 +514,16 @@ void retro_get_system_av_info(struct retro_system_av_info *info) {
 void retro_set_environment(retro_environment_t cb) {
     environ_cb = cb;
 
+    // Allow loading without any content.
     bool no_content = true;
     cb(RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME, &no_content);
 
+    // Set up the logging interface.
     if (cb(RETRO_ENVIRONMENT_GET_LOG_INTERFACE, &logging)) {
         log_cb = logging.log;
     }
     else {
         log_cb = fallback_log;
-    }
-
-    // File System
-    struct retro_vfs_interface_info vfs_interface_info;
-    vfs_interface_info.required_interface_version = 1;
-    vfs_interface_info.iface = NULL;
-    if (cb(RETRO_ENVIRONMENT_GET_VFS_INTERFACE, &vfs_interface_info)) {
-        vfs = vfs_interface_info.iface;
-    }
-    else {
-        vfs = NULL;
     }
 }
 
@@ -440,7 +548,13 @@ void retro_set_video_refresh(retro_video_refresh_t cb) {
 }
 
 void retro_reset(void) {
-    // Nothing
+    if (pntr_app_libretro == NULL) {
+        return;
+    }
+
+    pntr_app_event event = {0};
+    event.type = PNTR_APP_EVENTTYPE_RESET;
+    pntr_app_process_event(pntr_app_libretro, &event);
 }
 
 static void check_variables(void) {
@@ -450,13 +564,13 @@ static void check_variables(void) {
 /**
  * libretro callback; Step the audio forwards a step.
  */
-void retro_audio_cb() {
+void pntr_app_libretro_audio_cb(void) {
     pntr_app* app = (pntr_app*)pntr_app_libretro;
     if (app == NULL) {
         return;
     }
 
-    pntr_app_libretro_platform* platform = app->platform;
+    pntr_app_libretro_platform* platform = (pntr_app_libretro_platform*)app->platform;
     if (platform == NULL) {
         return;
     }
@@ -475,6 +589,8 @@ int pntr_app_libretro_mouse_button_to_retro(pntr_app_mouse_button button) {
         case PNTR_APP_MOUSE_BUTTON_LEFT: return RETRO_DEVICE_ID_MOUSE_LEFT;
         case PNTR_APP_MOUSE_BUTTON_RIGHT: return RETRO_DEVICE_ID_MOUSE_RIGHT;
         case PNTR_APP_MOUSE_BUTTON_MIDDLE: return RETRO_DEVICE_ID_MOUSE_MIDDLE;
+        case PNTR_APP_MOUSE_BUTTON_X1: return RETRO_DEVICE_ID_MOUSE_BUTTON_4;
+        case PNTR_APP_MOUSE_BUTTON_X2: return RETRO_DEVICE_ID_MOUSE_BUTTON_5;
         default:
             return -1;
     }
@@ -485,22 +601,12 @@ int pntr_app_libretro_mouse_button_to_retro(pntr_app_mouse_button button) {
  *
  * @see RETRO_DEVICE_POINTER
  */
-int pntr_app_libretro_mouse_pointer_convert(float coord, float full, float margin)
-{
-	float max         = (float)0x7fff;
-	float screenCoord = (((coord + max) / (max * 2.0f) ) * full) - margin;
-
-	// Keep the mouse on the screen.
-	if (margin > 0.0f) {
-		float limit = full - (margin * 2.0f) - 1.0f;
-		screenCoord = (screenCoord < 0.0f)  ? 0.0f  : screenCoord;
-		screenCoord = (screenCoord > limit) ? limit : screenCoord;
-	}
-
-	return (int)(screenCoord + 0.5f);
+float pntr_app_libretro_mouse_pointer_convert(float coord, float full) {
+    float max = (float)0x7fff;
+    return (((coord + max) / (max * 2.0f) ) * full) + 0.5f;
 }
 
-bool pntr_app_events(pntr_app* app) {
+bool pntr_app_platform_events(pntr_app* app) {
     // Tell the frontend to update its input state.
     if (app == NULL || input_poll_cb == NULL || input_state_cb == NULL) {
         return false;
@@ -516,75 +622,88 @@ bool pntr_app_events(pntr_app* app) {
     input_poll_cb();
 
     // Prepare a pntr event to push.
-    pntr_app_event event;
+    pntr_app_event event = {0};
+    event.app = app;
 
     // Mouse Move
-    int16_t mouseX = input_state_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_X);
-    int16_t mouseY = input_state_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_Y);
-    event.mouseX = pntr_app_libretro_mouse_pointer_convert((float)mouseX, app->width, 0.0f);
-    event.mouseY = pntr_app_libretro_mouse_pointer_convert((float)mouseY, app->height, 0.0f);
+    if (!platform->mouseHidden) {
+        // RETRO_DEVICE_POINTER
+        int16_t mouseX = input_state_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_X);
+        int16_t mouseY = input_state_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_Y);
+        event.mouseX = pntr_app_libretro_mouse_pointer_convert((float)mouseX, app->width);
+        event.mouseY = pntr_app_libretro_mouse_pointer_convert((float)mouseY, app->height);
 
-    if (event.mouseX < 0) {
-        event.mouseX = 0;
-    }
-    else if (event.mouseX > app->width) {
-        event.mouseX = app->width;
-    }
-
-    if (event.mouseY < 0) {
-        event.mouseY = 0;
-    }
-    else if (event.mouseY > app->height) {
-        event.mouseY = app->height;
-    }
-
-    if (platform->mouseX != event.mouseX || platform->mouseY != event.mouseY) {
-        event.type = PNTR_APP_EVENTTYPE_MOUSE_MOVE;
-        platform->mouseX = event.mouseX;
-        platform->mouseY = event.mouseY;
-        event.mouseWheel = 0;
-
-        // Invoke the event.
-        pntr_app_process_event(app, &event);
-    }
-
-    // Mouse Wheel
-    int16_t mouseWheelUp = input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_WHEELUP);
-    if (mouseWheelUp > 0) {
-        event.type = PNTR_APP_EVENTTYPE_MOUSE_WHEEL;
-        event.mouseWheel = 1;
-        pntr_app_process_event(app, &event);
-    }
-    else {
-        int16_t mouseWheelDown = input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_WHEELDOWN);
-        if (mouseWheelDown > 0) {
-            event.type = PNTR_APP_EVENTTYPE_MOUSE_WHEEL;
-            event.mouseWheel = -1;
-            pntr_app_process_event(app, &event);
-        }
-    }
-
-    // Mouse Buttons
-    for (event.mouseButton = PNTR_APP_MOUSE_BUTTON_FIRST; event.mouseButton < PNTR_APP_MOUSE_BUTTON_LAST; event.mouseButton++) {
-        int retroButton = pntr_app_libretro_mouse_button_to_retro(event.mouseButton);
-        if (retroButton == -1) {
-            continue;
-        }
-        int16_t currentState = input_state_cb(0, RETRO_DEVICE_MOUSE, 0, retroButton);
-        if (platform->mouseButtonState[event.mouseButton] != currentState) {
-            event.type = (currentState == 0) ? PNTR_APP_EVENTTYPE_MOUSE_BUTTON_UP : PNTR_APP_EVENTTYPE_MOUSE_BUTTON_DOWN;
-            platform->mouseButtonState[event.mouseButton] = currentState;
+        if (platform->mouseX != event.mouseX || platform->mouseY != event.mouseY) {
+            event.type = PNTR_APP_EVENTTYPE_MOUSE_MOVE;
+            platform->mouseX = event.mouseX;
+            platform->mouseY = event.mouseY;
+            event.mouseWheel = 0;
 
             // Invoke the event.
             pntr_app_process_event(app, &event);
         }
     }
+    else {
+        // RETRO_DEVICE_MOUSE
+        int16_t mouseDeltaX = input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_X);
+        int16_t mouseDeltaY = input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_Y);
+        if (mouseDeltaX != 0 || mouseDeltaY != 0) {
+            event.type = PNTR_APP_EVENTTYPE_MOUSE_MOVE;
+            event.mouseDeltaX = mouseDeltaX;
+            event.mouseDeltaY = mouseDeltaY;
+            pntr_app_process_event(app, &event);
+        }
+    }
+
+    // Mouse Wheel. RetroArch's HORIZ_WHEELUP is scrolling right.
+    int wheelY = 0;
+    if (input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_WHEELUP) > 0) {
+        wheelY = 1;
+    }
+    else if (input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_WHEELDOWN) > 0) {
+        wheelY = -1;
+    }
+    int wheelX = 0;
+    if (input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_HORIZ_WHEELUP) > 0) {
+        wheelX = 1;
+    }
+    else if (input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_HORIZ_WHEELDOWN) > 0) {
+        wheelX = -1;
+    }
+    if (wheelY != 0 || wheelX != 0) {
+        event.type = PNTR_APP_EVENTTYPE_MOUSE_WHEEL;
+        event.mouseWheel = wheelY;
+        event.mouseWheelX = wheelX;
+        pntr_app_process_event(app, &event);
+    }
+
+    // Mouse Buttons
+    for (int mouseButton = PNTR_APP_MOUSE_BUTTON_FIRST; mouseButton < PNTR_APP_MOUSE_BUTTON_LAST; mouseButton++) {
+        int retroButton = pntr_app_libretro_mouse_button_to_retro((pntr_app_mouse_button)mouseButton);
+        if (retroButton == -1) {
+            continue;
+        }
+        int16_t currentState = input_state_cb(0, RETRO_DEVICE_MOUSE, 0, retroButton);
+        if (platform->mouseButtonState[mouseButton] != currentState) {
+            event.type = (currentState == 0) ? PNTR_APP_EVENTTYPE_MOUSE_BUTTON_UP : PNTR_APP_EVENTTYPE_MOUSE_BUTTON_DOWN;
+            platform->mouseButtonState[mouseButton] = currentState;
+
+            // Invoke the event.
+            event.mouseButton = (pntr_app_mouse_button)mouseButton;
+            pntr_app_process_event(app, &event);
+        }
+    }
 
     // Gamepad Buttons
-    for (event.gamepad = 0; event.gamepad < 4; event.gamepad++) {
-        // TODO: Switch to libretro gamepad bitmasks?
+    for (event.gamepad = 0; event.gamepad < PNTR_APP_MAX_GAMEPADS; event.gamepad++) {
+        int16_t bitmask = 0;
+        if (platform->inputBitmasks) {
+            bitmask = input_state_cb(event.gamepad, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_MASK);
+        }
         for (int button = RETRO_DEVICE_ID_JOYPAD_B; button <= RETRO_DEVICE_ID_JOYPAD_R3; button++) {
-            int16_t currentState = input_state_cb(event.gamepad, RETRO_DEVICE_JOYPAD, 0, button);
+            int16_t currentState = platform->inputBitmasks
+                ? (int16_t)((bitmask >> button) & 1)
+                : input_state_cb(event.gamepad, RETRO_DEVICE_JOYPAD, 0, button);
             if (currentState != platform->gamepadState[event.gamepad][button]) {
                 event.gamepadButton = pntr_app_libretro_gamepad_button(button);
                 if (event.gamepadButton == PNTR_APP_GAMEPAD_BUTTON_UNKNOWN) {
@@ -610,30 +729,13 @@ bool pntr_app_events(pntr_app* app) {
 /**
  * Pushes the given image to the screen.
  */
-bool pntr_app_render(pntr_app* app) {
+bool pntr_app_platform_render(pntr_app* app) {
     if (app == NULL || app->screen == NULL) {
         return false;
     }
 
-    pntr_image* screen = app->screen;
-    video_cb((void*)screen->data, screen->width, screen->height, screen->pitch);
-
-    return true;
-}
-
-/**
- * Initialize the libretro platform with the given pntr_app.
- */
-bool pntr_app_init(pntr_app* app) {
-    if (app == NULL || app->platform == NULL) {
-        return false;
-    }
-
-    // Audio
-    audio_mixer_init(PNTR_APP_LIBRETRO_SAMPLES);
-
-    // Random Number Generator
-    pntr_app_random_seed(0);
+    // TODO(RobLoach): Switch to retro_framebuffer via RETRO_ENVIRONMENT_GET_CURRENT_SOFTWARE_FRAMEBUFFER.
+    video_cb((void*)app->screen->data, app->screen->width, app->screen->height, app->screen->pitch);
 
     return true;
 }
@@ -641,11 +743,22 @@ bool pntr_app_init(pntr_app* app) {
 /**
  * Close the libretro application.
  */
-void pntr_app_close(pntr_app* app) {
-    (void)app;
+void pntr_app_platform_close(pntr_app* app) {
+    if (app == NULL) {
+        return;
+    }
 
-    // Audio
-    audio_mixer_done();
+    if (app->platform != NULL) {
+        pntr_app_libretro_platform* platform = (pntr_app_libretro_platform*)app->platform;
+        pntr_unload_memory(platform->audioSamples);
+        pntr_unload_memory(platform->audioSamples2);
+        pntr_unload_memory(platform);
+        app->platform = NULL;
+    }
+
+    // Clear out the application memory.
+    pntr_unload_memory(app);
+    pntr_app_libretro = NULL;
 }
 
 void retro_run(void) {
@@ -655,9 +768,16 @@ void retro_run(void) {
 
     // Process all events.
     pntr_app_pre_events(pntr_app_libretro);
-    if (pntr_app_events(pntr_app_libretro) == false) {
+    if (pntr_app_platform_events(pntr_app_libretro) == false) {
         environ_cb(RETRO_ENVIRONMENT_SHUTDOWN, NULL);
         return;
+    }
+
+    // Without the frame time callback, deltaTime is never written and would sit at zero, so
+    // fall back to a fixed time step based on the requested frame rate.
+    if (!pntr_app_libretro_frame_time_available) {
+        pntr_app_libretro->deltaTime = (pntr_app_libretro->fps > 0) ? (1.0f / (float)pntr_app_libretro->fps) : (1.0f / 60.0f);
+        pntr_app_update_fps(pntr_app_libretro);
     }
 
     // Update the game state.
@@ -669,7 +789,12 @@ void retro_run(void) {
     }
 
     // Render the application.
-    pntr_app_render(pntr_app_libretro);
+    pntr_app_platform_render(pntr_app_libretro);
+
+    // Likewise, without the audio callback nothing else drives the mixer, so pump it here.
+    if (!pntr_app_libretro_audio_callback_available) {
+        pntr_app_libretro_audio_cb();
+    }
 
     // Update any core options.
     bool updated = false;
@@ -679,90 +804,77 @@ void retro_run(void) {
 }
 
 void pntr_app_libretro_keyboard_callback(bool down, unsigned keycode, uint32_t character, uint16_t key_modifiers) {
+    (void)character;
+    (void)key_modifiers;
+
     if (pntr_app_libretro == NULL || pntr_app_libretro->event == NULL) {
         return;
     }
 
-    pntr_app_event event;
-    event.key = pntr_app_libretro_key(keycode);
-    if (event.key != PNTR_APP_KEY_INVALID) {
-        event.type = down ? PNTR_APP_EVENTTYPE_KEY_DOWN : PNTR_APP_EVENTTYPE_KEY_UP;
-        pntr_app_libretro->event(pntr_app_libretro, &event);
+    // Find the key that was pressed.
+    pntr_app_key key = pntr_app_libretro_key(keycode);
+    if (key == PNTR_APP_KEY_INVALID) {
+        return;
     }
+
+    pntr_app_event event = {0};
+    event.app = pntr_app_libretro;
+    event.key = key;
+    event.type = down ? PNTR_APP_EVENTTYPE_KEY_DOWN : PNTR_APP_EVENTTYPE_KEY_UP;
+    pntr_app_process_event(pntr_app_libretro, &event);
 }
 
 /**
  * libretro callback; Load the labels for the input buttons.
  */
-void init_descriptors() {
+void pntr_app_libretro_init_descriptors(void) {
+    #define PNTR_APP_LIBRETRO_GAMEPAD_DEF(num) \
+        { num, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_LEFT, "D-Pad Left" }, \
+        { num, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_UP, "D-Pad Up" }, \
+        { num, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_DOWN, "D-Pad Down" }, \
+        { num, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_RIGHT, "D-Pad Right" }, \
+        { num, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_B, "B" }, \
+        { num, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_A, "A" }, \
+        { num, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_X, "X" }, \
+        { num, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_Y, "Y" }, \
+        { num, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L, "Left Shoulder" }, \
+        { num, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R, "Right Shoulder" }, \
+        { num, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_SELECT, "Select" }, \
+        { num, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_START, "Start" },
+
     // TODO: Update the input descriptions to match the header
-	struct retro_input_descriptor desc[] = {
-		{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_LEFT, "D-Pad Left" },
-		{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_UP, "D-Pad Up" },
-		{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_DOWN, "D-Pad Down" },
-		{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_RIGHT, "D-Pad Right" },
-		{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_B, "B" },
-		{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_A, "A" },
-		{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_X, "X" },
-		{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_Y, "Y" },
-		{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L, "Left Shoulder" },
-		{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R, "Right Shoulder" },
-		{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_SELECT, "Select" },
-		{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_START, "Start" },
+    struct retro_input_descriptor desc[] = {
+        #if PNTR_APP_MAX_GAMEPADS > 0
+            PNTR_APP_LIBRETRO_GAMEPAD_DEF(0)
+        #endif
+        #if PNTR_APP_MAX_GAMEPADS > 1
+            PNTR_APP_LIBRETRO_GAMEPAD_DEF(1)
+        #endif
+        #if PNTR_APP_MAX_GAMEPADS > 2
+            PNTR_APP_LIBRETRO_GAMEPAD_DEF(2)
+        #endif
+        #if PNTR_APP_MAX_GAMEPADS > 3
+            PNTR_APP_LIBRETRO_GAMEPAD_DEF(3)
+        #endif
+        #if PNTR_APP_MAX_GAMEPADS > 4
+            PNTR_APP_LIBRETRO_GAMEPAD_DEF(4)
+        #endif
+        #if PNTR_APP_MAX_GAMEPADS > 5
+            PNTR_APP_LIBRETRO_GAMEPAD_DEF(5)
+        #endif
+        #if PNTR_APP_MAX_GAMEPADS > 6
+            PNTR_APP_LIBRETRO_GAMEPAD_DEF(6)
+        #endif
+        #if PNTR_APP_MAX_GAMEPADS > 7
+            PNTR_APP_LIBRETRO_GAMEPAD_DEF(7)
+        #endif
+        #if PNTR_APP_MAX_GAMEPADS > 8
+            PNTR_APP_LIBRETRO_GAMEPAD_DEF(8)
+        #endif
 
-		{ 1, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_LEFT, "D-Pad Left" },
-		{ 1, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_UP, "D-Pad Up" },
-		{ 1, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_DOWN, "D-Pad Down" },
-		{ 1, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_RIGHT, "D-Pad Right" },
-		{ 1, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_B, "B" },
-		{ 1, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_A, "A" },
-		{ 1, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_X, "X" },
-		{ 1, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_Y, "Y" },
-		{ 1, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L, "Left Shoulder" },
-		{ 1, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R, "Right Shoulder" },
-		{ 1, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_SELECT, "Select" },
-		{ 1, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_START, "Start" },
-
-		{ 2, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_LEFT, "D-Pad Left" },
-		{ 2, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_UP, "D-Pad Up" },
-		{ 2, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_DOWN, "D-Pad Down" },
-		{ 2, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_RIGHT, "D-Pad Right" },
-		{ 2, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_B, "B" },
-		{ 2, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_A, "A" },
-		{ 2, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_X, "X" },
-		{ 2, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_Y, "Y" },
-		{ 2, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L, "Left Shoulder" },
-		{ 2, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R, "Right Shoulder" },
-		{ 2, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_SELECT, "Select" },
-		{ 2, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_START, "Start" },
-
-		{ 3, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_LEFT, "D-Pad Left" },
-		{ 3, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_UP, "D-Pad Up" },
-		{ 3, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_DOWN, "D-Pad Down" },
-		{ 3, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_RIGHT, "D-Pad Right" },
-		{ 3, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_B, "B" },
-		{ 3, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_A, "A" },
-		{ 3, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_X, "X" },
-		{ 3, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_Y, "Y" },
-		{ 3, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L, "Left Shoulder" },
-		{ 3, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R, "Right Shoulder" },
-		{ 3, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_SELECT, "Select" },
-		{ 3, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_START, "Start" },
-
-		{ 4, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_LEFT, "D-Pad Left" },
-		{ 4, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_UP, "D-Pad Up" },
-		{ 4, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_DOWN, "D-Pad Down" },
-		{ 4, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_RIGHT, "D-Pad Right" },
-		{ 4, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_B, "B" },
-		{ 4, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_A, "A" },
-		{ 4, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_X, "X" },
-		{ 4, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_Y, "Y" },
-		{ 4, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L, "Left Shoulder" },
-		{ 4, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R, "Right Shoulder" },
-		{ 4, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_SELECT, "Select" },
-		{ 4, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_START, "Start" },
-		{ 0 },
-	};
+        { 0 },
+    };
+    #undef PNTR_APP_LIBRETRO_GAMEPAD_DEF
 
     environ_cb(RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS, desc);
 }
@@ -770,7 +882,7 @@ void init_descriptors() {
 /**
  * libretro callback: Indicate when the audio gets enabled or disabled.
  */
-void audio_set_state(bool enabled) {
+void pntr_app_libretro_audio_set_state(bool enabled) {
     pntr_app* app = pntr_app_libretro;
     if (app == NULL || app->platform == NULL) {
         return;
@@ -778,6 +890,55 @@ void audio_set_state(bool enabled) {
 
     pntr_app_libretro_platform* platform = (pntr_app_libretro_platform*)app->platform;
     platform->audioEnabled = enabled;
+}
+
+bool pntr_app_platform_init(pntr_app* app) {
+    if (app == NULL) {
+        return false;
+    }
+
+    // Initialize the libretro platform.
+    app->platform = pntr_load_memory(sizeof(pntr_app_libretro_platform));
+    if (app->platform == NULL) {
+        return false;
+    }
+
+    // Make sure the platform has clear data.
+    memset(app->platform, 0, sizeof(pntr_app_libretro_platform));
+
+    pntr_app_libretro_platform* platform = (pntr_app_libretro_platform*)app->platform;
+    platform->audioBufferSize = PNTR_APP_LIBRETRO_SAMPLES / ((app->fps <= 0) ? 60 : app->fps);
+    platform->audioSamples = (float*)pntr_load_memory(sizeof(float) * platform->audioBufferSize * 2);
+    platform->audioSamples2 = (int16_t*)pntr_load_memory(sizeof(int16_t) * platform->audioBufferSize * 2);
+    if (platform->audioSamples == NULL || platform->audioSamples2 == NULL) {
+        // The audio callback runs on its own thread and memsets these, so don't start without them.
+        pntr_unload_memory(platform->audioSamples);
+        pntr_unload_memory(platform->audioSamples2);
+        pntr_unload_memory(platform);
+        app->platform = NULL;
+        return false;
+    }
+    pntr_app_libretro = app;
+
+    // Input bitmask support
+    if (environ_cb(RETRO_ENVIRONMENT_GET_INPUT_BITMASKS, NULL)) {
+        platform->inputBitmasks = true;
+    }
+
+    // Random Number Generator
+    struct retro_perf_callback perf_callback;
+    if (!environ_cb(RETRO_ENVIRONMENT_GET_PERF_INTERFACE, &perf_callback)) {
+        pntr_app_random_set_seed(app, (uint64_t)time(NULL));
+    }
+    else {
+        // Returns a int64_t so we need to convert it to a uint64_t
+        uint64_t seedTime = (uint64_t)perf_callback.get_time_usec();
+        seedTime += INT64_MAX;
+        seedTime += 1;
+        pntr_app_random_set_seed(app, seedTime);
+    }
+
+    return true;
 }
 
 /**
@@ -794,64 +955,23 @@ pntr_app* pntr_app_libretro_load_app(pntr_app* baseApp) {
         pntr_memory_copy(app, baseApp, sizeof(pntr_app));
     }
 
-    app->screen = pntr_gen_image_color(app->width, app->height, PNTR_BLACK);
-    if (app->screen == NULL) {
-        pntr_unload_memory(app);
-        return false;
-    }
-
-    // Initialize the platform data with clear data.
-    app->platform = pntr_load_memory(sizeof(pntr_app_libretro_platform));
-    if (app->platform == NULL) {
-        pntr_unload_image(app->screen);
-        pntr_unload_memory(app);
-        return NULL;
-    }
-
-    // Make sure the platform has clear data.
-    memset(app->platform, 0, sizeof(pntr_app_libretro_platform));
-
-    pntr_app_libretro_platform* platform = (pntr_app_libretro_platform*)app->platform;
-    platform->audioBufferSize = PNTR_APP_LIBRETRO_SAMPLES / app->fps;
-    platform->audioSamples = pntr_load_memory(sizeof(float) * platform->audioBufferSize * 2);
-    platform->audioSamples2 = pntr_load_memory(sizeof(int16_t) * platform->audioBufferSize * 2);
-    pntr_app_libretro = app;
-
     return app;
 }
 
-void pntr_app_libretro_unload_app(pntr_app* app) {
-    if (app == NULL) {
-        return;
-    }
-
-    if (app->platform != NULL) {
-        pntr_app_libretro_platform* platform = (pntr_app_libretro_platform*)app->platform;
-        pntr_unload_memory(platform->audioSamples);
-        pntr_unload_memory(platform->audioSamples2);
-        pntr_unload_memory(platform);
-        app->platform = NULL;
-    }
-
-    pntr_unload_image(app->screen);
-    pntr_unload_memory(app);
-
-    pntr_app_libretro = NULL;
-}
-
-void retro_frame_time_cb(retro_usec_t usec) {
+void pntr_app_libretro_frame_time_cb(retro_usec_t usec) {
     if (pntr_app_libretro == NULL) {
         return;
     }
 
     pntr_app_libretro->deltaTime = usec / 1000000.0f;
+    pntr_app_update_fps(pntr_app_libretro);
 }
 
 bool retro_load_game(const struct retro_game_info *info) {
     // Pixel Format
     enum retro_pixel_format fmt = RETRO_PIXEL_FORMAT_XRGB8888;
     if (!environ_cb(RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &fmt)) {
-        log_cb(RETRO_LOG_INFO, "[pntr] XRGB8888 is not supported.\n");
+        log_cb(RETRO_LOG_ERROR, "[pntr] XRGB8888 is not supported\n");
         return false;
     }
 
@@ -859,23 +979,25 @@ bool retro_load_game(const struct retro_game_info *info) {
     struct retro_keyboard_callback keyboardCallback;
     keyboardCallback.callback = pntr_app_libretro_keyboard_callback;
     if (!environ_cb(RETRO_ENVIRONMENT_SET_KEYBOARD_CALLBACK, &keyboardCallback)) {
-        log_cb(RETRO_LOG_INFO, "[pntr] Failed to set keyboard callback.\n");
-        return false;
+        log_cb(RETRO_LOG_WARN, "[pntr] Failed to set keyboard callback\n");
     }
 
     // Set the audio callback.
-	struct retro_audio_callback retro_audio = { retro_audio_cb, audio_set_state };
-	if (!environ_cb(RETRO_ENVIRONMENT_SET_AUDIO_CALLBACK, &retro_audio)) {
-        log_cb(RETRO_LOG_INFO, "[pntr] Failed to set audio callback.\n");
-        // Don't quit if audio is not supported.
-        //return false;
+    struct retro_audio_callback retro_audio = { pntr_app_libretro_audio_cb, pntr_app_libretro_audio_set_state };
+    if (!environ_cb(RETRO_ENVIRONMENT_SET_AUDIO_CALLBACK, &retro_audio)) {
+        log_cb(RETRO_LOG_WARN, "[pntr] Failed to set audio callback, mixing in retro_run() instead\n");
+        pntr_app_libretro_audio_callback_available = false;
+    }
+    else {
+        pntr_app_libretro_audio_callback_available = true;
     }
 
     // Build the command line arguments.
     int argc = 1;
-    char* argv[2] = {
-        "pntr_app",
-        info != NULL ? (char*)info->path : NULL
+    char* argv[3] = {
+        "./pntr_app",
+        info != NULL ? (char*)info->path : NULL,
+        NULL
     };
     if (info != NULL && info->path != NULL) {
         argc++;
@@ -890,40 +1012,37 @@ bool retro_load_game(const struct retro_game_info *info) {
         return false;
     }
 
-    // Set up the command line arguments
-    app->argc = argc;
-    app->argv = argv;
+    // Set up the command line argument file data.
     app->argFileData = info != NULL ? (char*)info->data : NULL;
     app->argFileDataSize = info != NULL ? (unsigned int)info->size : 0;
-    app->argFileDataUnloadOnExit = false; // libretro owns this data
+    app->argFileDataDoNotUnload = true; // libretro owns this data
 
     // Set up the frame time callback.
-    struct retro_frame_time_callback retro_frame_time = {
-        retro_frame_time_cb,
-        1000000 / app->fps
-    };
+    struct retro_frame_time_callback retro_frame_time;
+    retro_frame_time.callback = pntr_app_libretro_frame_time_cb;
+    if (app->fps < 1) {
+        app->fps = 60; // TODO: libretro: Allow frame independent time.
+    }
+    retro_frame_time.reference = 1000000 / app->fps;
     if (!environ_cb(RETRO_ENVIRONMENT_SET_FRAME_TIME_CALLBACK, &retro_frame_time)) {
-        log_cb(RETRO_LOG_INFO, "[pntr] Failed to set frame time callback.\n");
+        log_cb(RETRO_LOG_INFO, "[pntr] Failed to set frame time callback, using a fixed time step instead.\n");
+        pntr_app_libretro_frame_time_available = false;
+    }
+    else {
+        pntr_app_libretro_frame_time_available = true;
     }
 
     // Initialize the libretro platform.
-    if (!pntr_app_init(app)) {
-        pntr_app_libretro_unload_app(app);
+    if (!pntr_app_init(app, argc, argv)) {
+        // pntr_app_init() closes the platform, and frees the app, when the init callback fails.
+        if (pntr_app_libretro != NULL) {
+            pntr_app_platform_close(app);
+        }
         return false;
     }
 
-    // Call the init callback.
-    if (app->init != NULL) {
-        // Check if initialization worked.
-        if (!app->init(app)) {
-            pntr_app_close(app);
-            pntr_app_libretro_unload_app(app);
-            return false;
-        }
-    }
-
     // Update the input button descriptions.
-    init_descriptors();
+    pntr_app_libretro_init_descriptors();
 
     // Update any core options.
     check_variables();
@@ -936,14 +1055,7 @@ void retro_unload_game(void) {
         return;
     }
 
-    pntr_app* app = pntr_app_libretro;
-
-    if (app->close != NULL) {
-        app->close(app);
-    }
-
-    pntr_app_close(app);
-    pntr_app_libretro_unload_app(app);
+    pntr_app_close(pntr_app_libretro);
 }
 
 unsigned retro_get_region(void) {
@@ -952,24 +1064,69 @@ unsigned retro_get_region(void) {
 
 bool retro_load_game_special(unsigned type, const struct retro_game_info *info, size_t num) {
     (void)type;
-    (void)info;
     (void)num;
-    return retro_load_game(NULL);
+    return retro_load_game(info);
 }
 
+/**
+ * The state is a pntr_app_save_header_write() header followed by up to pntr_app_save_size()
+ * bytes of application data.
+ */
 size_t retro_serialize_size(void) {
-    return 0;
+    return PNTR_APP_SAVE_HEADER_SIZE + pntr_app_save_size(pntr_app_libretro);
 }
 
 bool retro_serialize(void *data, size_t size) {
-    (void)data;
-    (void)size;
+    if (pntr_app_libretro == NULL || data == NULL || size < retro_serialize_size()) {
+        return false;
+    }
+
+    // The header records the length as a uint32.
+    size_t capacity = pntr_app_save_size(pntr_app_libretro);
+    if (capacity > (size_t)UINT32_MAX) {
+        return false;
+    }
+
+    // Zero the state so that bytes the application doesn't write stay deterministic.
+    memset(data, 0, size);
+
+    pntr_app_event event = {0};
+    event.type = PNTR_APP_EVENTTYPE_SAVE;
+    event.save = (unsigned char*)data + PNTR_APP_SAVE_HEADER_SIZE;
+    event.save_size = capacity;
+    pntr_app_process_event(pntr_app_libretro, &event);
+
+    // The application may report fewer bytes than it was given, but never more.
+    if (event.save_size > capacity) {
+        event.save_size = capacity;
+    }
+
+    pntr_app_save_header_write(data, (uint32_t)event.save_size);
+
     return true;
 }
 
 bool retro_unserialize(const void *data, size_t size) {
-    (void)data;
-    (void)size;
+    if (pntr_app_libretro == NULL || data == NULL || size == 0) {
+        return false;
+    }
+
+    pntr_app_event event = {0};
+    event.type = PNTR_APP_EVENTTYPE_LOAD;
+
+    size_t length;
+    if (pntr_app_save_header_read(data, size, &length)) {
+        event.save = (void*)((const unsigned char*)data + PNTR_APP_SAVE_HEADER_SIZE);
+        event.save_size = length;
+    }
+    else {
+        // A state from before the header was added: hand over the whole buffer.
+        event.save = (void*)data;
+        event.save_size = size;
+    }
+
+    pntr_app_process_event(pntr_app_libretro, &event);
+
     return true;
 }
 
@@ -984,35 +1141,75 @@ size_t retro_get_memory_size(unsigned id) {
 }
 
 void retro_cheat_reset(void) {
-    // Nothing.
+    if (pntr_app_libretro == NULL) {
+        return;
+    }
+
+    pntr_app_event event = {0};
+    event.type = PNTR_APP_EVENTTYPE_CHEAT_RESET;
+    pntr_app_process_event(pntr_app_libretro, &event);
 }
 
 void retro_cheat_set(unsigned index, bool enabled, const char *code) {
-    (void)index;
-    (void)enabled;
-    (void)code;
+    if (pntr_app_libretro == NULL || code == NULL) {
+        return;
+    }
+
+    pntr_app_event event = {0};
+    event.type = PNTR_APP_EVENTTYPE_CHEAT;
+    event.cheat = code;
+    event.cheatIndex = (int)index;
+    event.cheatEnabled = enabled;
+    pntr_app_process_event(pntr_app_libretro, &event);
 }
 
-/**
- * Internal structure to handle libretro audio.
- *
- * @internal
- */
-typedef struct pntr_sound_libretro {
-    audio_mixer_sound_t* sound;
-    audio_mixer_voice_t* voice;
-} pntr_sound_libretro;
+#ifndef PNTR_APP_SHOW_MOUSE
+    bool pntr_app_platform_show_mouse(pntr_app* app, bool show) {
+        if (app == NULL || app->platform == NULL) {
+            return false;
+        }
 
-pntr_sound* pntr_load_sound_from_memory(pntr_app_sound_type type, unsigned char* data, unsigned int dataSize) {
-    if (data == NULL || dataSize <= 0 || type == PNTR_APP_SOUND_TYPE_UNKNOWN) {
+        pntr_app_libretro_platform* platform = (pntr_app_libretro_platform*)app->platform;
+        platform->mouseHidden = !show;
+        return true;
+    }
+    #define PNTR_APP_SHOW_MOUSE pntr_app_platform_show_mouse
+#endif
+
+#ifndef PNTR_APP_INIT_AUDIO
+#define PNTR_APP_INIT_AUDIO pntr_app_libretro_init_audio
+void pntr_app_libretro_init_audio(pntr_app* app) {
+    (void)app;
+    audio_mixer_init(PNTR_APP_LIBRETRO_SAMPLES);
+}
+#endif
+
+#ifndef PNTR_APP_CLOSE_AUDIO
+#define PNTR_APP_CLOSE_AUDIO pntr_app_libretro_close_audio
+void pntr_app_libretro_close_audio(pntr_app* app) {
+    (void)app;
+    audio_mixer_done();
+}
+#endif
+
+#ifndef PNTR_APP_LOAD_SOUND_FROM_MEMORY
+#define PNTR_APP_LOAD_SOUND_FROM_MEMORY pntr_app_platform_load_sound_from_memory
+pntr_sound* pntr_app_platform_load_sound_from_memory(pntr_app_sound_type type, unsigned char* data, unsigned int dataSize) {
+    if (type == PNTR_APP_SOUND_TYPE_UNKNOWN) {
         return pntr_set_error(PNTR_ERROR_INVALID_ARGS);
+    }
+
+    if (pntr_app_libretro == NULL) {
+        // libretro needs to be initialized before usage.
+        return pntr_set_error(PNTR_ERROR_FAILED_TO_OPEN);
     }
 
     // Load the sound.
     audio_mixer_sound_t* sound = NULL;
     switch (type) {
         case PNTR_APP_SOUND_TYPE_WAV:
-            sound = audio_mixer_load_wav(data, dataSize, "audio", RESAMPLER_QUALITY_DONTCARE);
+            // want_s16 is false, as the audio callback mixes with audio_mixer_mix() in float.
+            sound = audio_mixer_load_wav(data, dataSize, "audio", RESAMPLER_QUALITY_DONTCARE, false);
 
             // File data isn't required anymore for wavs.
             pntr_unload_file(data);
@@ -1021,10 +1218,16 @@ pntr_sound* pntr_load_sound_from_memory(pntr_app_sound_type type, unsigned char*
         case PNTR_APP_SOUND_TYPE_OGG:
             sound = audio_mixer_load_ogg(data, dataSize);
             break;
+        case PNTR_APP_SOUND_TYPE_UNKNOWN:
+        default:
+            log_cb(RETRO_LOG_ERROR, "[pntr] Unknown sound type\n");
+            pntr_unload_file(data);
+            return NULL;
+            break;
     }
 
     if (sound == NULL) {
-        log_cb(RETRO_LOG_INFO, "[pntr] Failed to load audio data from %s\n", fileName);
+        log_cb(RETRO_LOG_INFO, "[pntr] Failed to load audio data\n");
         pntr_unload_file(data);
         return NULL;
     }
@@ -1038,62 +1241,115 @@ pntr_sound* pntr_load_sound_from_memory(pntr_app_sound_type type, unsigned char*
 
     output->sound = sound;
     output->voice = NULL;
+    output->volume = 1.0f;
+    output->playing = false;
+    output->next = NULL;
+    pntr_sound_libretro** sounds = pntr_app_libretro_sounds();
+    if (sounds != NULL) {
+        output->next = *sounds;
+        *sounds = output;
+    }
 
     return (pntr_sound*)output;
 }
+#endif
 
-void pntr_unload_sound(pntr_sound* sound) {
-    if (sound == NULL) {
-        return;
-    }
-
+#ifndef PNTR_APP_UNLOAD_SOUND
+#define PNTR_APP_UNLOAD_SOUND(sound) pntr_app_libretro_unload_sound(sound)
+void pntr_app_libretro_unload_sound(pntr_sound* sound) {
     pntr_sound_libretro* audio = (pntr_sound_libretro*)sound;
     pntr_stop_sound(sound);
+
+    // Remove it from the loaded sounds.
+    pntr_sound_libretro** link = pntr_app_libretro_sounds();
+    while (link != NULL && *link != NULL && *link != audio) {
+        link = &(*link)->next;
+    }
+    if (link != NULL && *link != NULL) {
+        *link = audio->next;
+    }
+
     audio_mixer_destroy(audio->sound);
+    audio->sound = NULL;
+    audio->voice = NULL;
     pntr_unload_memory(audio);
 }
+#endif
 
-void pntr_play_sound(pntr_sound* sound, bool loop) {
-    if (sound == NULL) {
+#ifndef PNTR_APP_PLAY_SOUND
+
+void pntr_app_libretro_sound_stop_cb(audio_mixer_sound_t* sound, unsigned reason) {
+    pntr_sound_libretro** sounds = pntr_app_libretro_sounds();
+    pntr_sound_libretro* currentsound = sounds != NULL ? *sounds : NULL;
+    while (currentsound != NULL && currentsound->sound != sound) {
+        currentsound = currentsound->next;
+    }
+    if (currentsound == NULL) {
         return;
     }
-
-    pntr_sound_libretro* audio = (pntr_sound_libretro*)sound;
-    audio->voice = audio_mixer_play(audio->sound, loop, 1.0f, "", RESAMPLER_QUALITY_DONTCARE, NULL);
-
-    // TODO: Set callback to set current voice to NULL
+    switch (reason) {
+        case AUDIO_MIXER_SOUND_FINISHED:
+        case AUDIO_MIXER_SOUND_STOPPED:
+            currentsound->playing = false;
+            currentsound->voice = NULL;
+            break;
+        case AUDIO_MIXER_SOUND_REPEATED:
+            currentsound->playing = true;
+            break;
+    }
 }
 
-void pntr_stop_sound(pntr_sound* sound) {
-    if (sound == NULL) {
+#define PNTR_APP_PLAY_SOUND(sound, loop) pntr_app_libretro_play_sound(sound, loop)
+void pntr_app_libretro_play_sound(pntr_sound* sound, bool loop) {
+    pntr_sound_libretro* audio = (pntr_sound_libretro*)sound;
+    audio->voice = audio_mixer_play(audio->sound, loop, audio->volume, "audio", RESAMPLER_QUALITY_DONTCARE, pntr_app_libretro_sound_stop_cb);
+    if (audio->voice != NULL) {
+        audio->playing = true;
+    }
+}
+#endif
+
+#ifndef PNTR_APP_SET_VOLUME
+#define PNTR_APP_SET_VOLUME(sound, volume) pntr_app_libretro_set_volume(sound, volume)
+void pntr_app_libretro_set_volume(pntr_sound* sound, float volume) {
+    pntr_sound_libretro* audio = (pntr_sound_libretro*)sound;
+    if (audio == NULL) {
         return;
     }
+    audio->volume = volume;
+    if (audio->voice != NULL) {
+        audio_mixer_voice_set_volume(audio->voice, volume);
+    }
+}
+#endif
 
+#ifndef PNTR_APP_SOUND_PLAYING
+#define PNTR_APP_SOUND_PLAYING(sound) pntr_app_libretro_sound_playing(sound)
+bool pntr_app_libretro_sound_playing(pntr_sound* sound) {
+    pntr_sound_libretro* audio = (pntr_sound_libretro*)sound;
+    return audio->playing;
+}
+#endif
+
+#ifndef PNTR_APP_STOP_SOUND
+#define PNTR_APP_STOP_SOUND(sound) pntr_app_libretro_stop_sound(sound)
+void pntr_app_libretro_stop_sound(pntr_sound* sound) {
     pntr_sound_libretro* audio = (pntr_sound_libretro*)sound;
     audio_mixer_stop(audio->voice);
+    audio->voice = NULL;
+    audio->playing = false;
 }
+#endif
 
 bool pntr_app_platform_update_delta_time(pntr_app* app) {
+    (void)app;
+
     // Nothing, using retro_frame_time_cb() instead.
     return true;
 }
 
-PNTR_APP_API void pntr_app_set_title(pntr_app* app, const char* title) {
-    if (app == NULL) {
-        return;
-    }
-
-    app->title = title;
-}
-
-PNTR_APP_API void pntr_app_set_icon(pntr_app* app, pntr_image* icon) {
-    // Nothing.
-    (void)app;
-    (void)icon;
-}
-
-bool _pntr_app_platform_set_size(pntr_app* app, int width, int height) {
-    if (app == NULL || app->platform == NULL) {
+bool pntr_app_platform_set_size(pntr_app* app, int width, int height) {
+    if (app == NULL || app->platform == NULL || width <= 0 || height <= 0) {
         return false;
     }
 
@@ -1114,3 +1370,7 @@ bool _pntr_app_platform_set_size(pntr_app* app, int width, int height) {
 
     return true;
 }
+
+#endif  // PNTR_APP_LIBRETRO_IMPLEMENTATION_ONCE
+#endif  // PNTR_APP_LIBRETRO_IMPLEMENTATION
+#endif  // PNTR_APP_LIBRETRO
