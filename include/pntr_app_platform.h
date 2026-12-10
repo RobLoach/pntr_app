@@ -8,6 +8,7 @@
     !defined(PNTR_APP_RAYLIB) && \
     !defined(PNTR_APP_SDL) && \
     !defined(PNTR_APP_RGFW) && \
+    !defined(PNTR_APP_MINIFB) && \
     !defined(PNTR_APP_ESP32)
     // libretro
     #if defined(__LIBRETRO__)
@@ -41,7 +42,7 @@
 #endif
 
 // Pixel Format
-#if defined(PNTR_APP_SDL) || defined(PNTR_APP_LIBRETRO)
+#if defined(PNTR_APP_SDL) || defined(PNTR_APP_LIBRETRO) || defined(PNTR_APP_MINIFB)
     #ifndef PNTR_PIXELFORMAT_ARGB
         #define PNTR_PIXELFORMAT_ARGB
     #endif

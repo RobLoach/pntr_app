@@ -133,6 +133,32 @@ if (PNTR_APP_BUILD_EXAMPLE_RGFW AND NOT EMSCRIPTEN)
     endif()
 endif()
 
+# minifb
+if (PNTR_APP_BUILD_EXAMPLE_MINIFB AND NOT EMSCRIPTEN)
+    find_package(minifb REQUIRED)
+    add_executable(pntr_app_example_minifb
+        pntr_app_example.c
+    )
+    target_compile_definitions(pntr_app_example_minifb PUBLIC PNTR_APP_MINIFB)
+    set_property(TARGET pntr_app_example_minifb PROPERTY C_STANDARD 11)
+
+    # minifb has some C++ in it, so link with the C++ runtime.
+    enable_language(CXX)
+    set_property(TARGET pntr_app_example_minifb PROPERTY LINKER_LANGUAGE CXX)
+    target_link_libraries(pntr_app_example_minifb PUBLIC
+        pntr
+        pntr_app
+        minifb
+    )
+
+    # Strict Warnings and Errors
+    if(MSVC)
+        target_compile_options(pntr_app_example_minifb PRIVATE /W4 /WX)
+    else()
+        target_compile_options(pntr_app_example_minifb PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+endif()
+
 # CLI
 if (PNTR_APP_BUILD_EXAMPLE_CLI AND NOT EMSCRIPTEN)
     add_executable(pntr_app_example_cli pntr_app_example.c)

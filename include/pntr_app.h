@@ -12,6 +12,7 @@
 *       PNTR_APP_ESP32
 *       PNTR_APP_SDL
 *       PNTR_APP_LIBRETRO
+*       PNTR_APP_MINIFB
 *       PNTR_APP_RAYLIB
 *       PNTR_APP_RGFW
 *       PNTR_APP_WEB
@@ -986,6 +987,7 @@ PNTR_APP_API bool pntr_app_save_header_read(const void* data, size_t size, size_
 #include "pntr_app_cli.h"
 #include "pntr_app_esp32.h"
 #include "pntr_app_libretro.h"
+#include "pntr_app_minifb.h"
 #include "pntr_app_raylib.h"
 #include "pntr_app_rgfw.h"
 #include "pntr_app_sdl.h"
@@ -1064,6 +1066,7 @@ pntr_app PNTR_APP_MAIN(int argc, char* argv[]);
 #include "pntr_app_cli.h"
 #include "pntr_app_esp32.h"
 #include "pntr_app_libretro.h"
+#include "pntr_app_minifb.h"
 #include "pntr_app_raylib.h"
 #include "pntr_app_rgfw.h"
 #include "pntr_app_sdl.h"
