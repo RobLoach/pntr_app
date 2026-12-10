@@ -6,17 +6,16 @@ Build [pntr](https://github.com/robloach/pntr) applications with the same code f
 
 - Compile for a number of platforms...
     - [raylib](https://www.raylib.com/)
-    - [SDL](https://www.libsdl.org/)
+    - [SDL 3](https://www.libsdl.org/)
+    - [RGFW](https://github.com/ColleagueRiley/RGFW)
+    - [minifb](https://github.com/emoon/minifb)
     - Web with [Emscripten](https://emscripten.org/)
     - [libretro](https://www.libretro.com/) and RetroArch
-    - [minifb][https://github.com/emoon/minifb]
     - Command Line Interfaces with [termbox2](https://github.com/termbox/termbox2)
+    - [ESP32](https://www.espressif.com/en/products/socs/esp32) microcontrollers with an SPI display
 - Software rendering with [pntr](https://github.com/robloach/pntr)
 - Audio (*.wav* or *.ogg*)
-- User input...
-    - Mouse
-    - Keyboard
-    - Gamepads
+- Input with Mouse, Keyboard, or Gamepads
 
 ## Example
 
@@ -40,16 +39,6 @@ bool Update(pntr_app* app, pntr_image* screen) {
     return true;
 }
 
-void Event(pntr_app* app, pntr_app_event* event) {
-    switch (event->type) {
-        case PNTR_APP_EVENTTYPE_KEY_DOWN:
-            if (event->key == PNTR_APP_KEY_SPACE) {
-                // SPACE is pressed!
-            }
-        break;
-    }
-}
-
 void Close(pntr_app* app) {
     // Uninitialize the application.
 }
@@ -61,7 +50,6 @@ pntr_app Main(int argc, char* argv[]) {
         .title = "pntr_app",
         .init = Init,
         .update = Update,
-        .event = Event,
         .close = Close,
         .fps = 60
     };
@@ -74,45 +62,80 @@ When compiling, define one of the following to determine which platform you are 
 ```
 PNTR_APP_SDL
 PNTR_APP_RAYLIB
-PNTR_APP_LIBRETRO
+PNTR_APP_RGFW
 PNTR_APP_MINIFB
+PNTR_APP_LIBRETRO
 PNTR_APP_CLI
-EMSCRIPTEN
+PNTR_APP_WEB
+PNTR_APP_ESP32
 ```
 
 ## API
 
+For rendering, see the [pntr API](https://github.com/RobLoach/pntr).
+
 ``` c
+// Application
 pntr_app Main(int argc, char* argv[]);
-PNTR_APP_API pntr_sound* pntr_load_sound(const char* fileName);
-PNTR_APP_API pntr_sound* pntr_load_sound_from_memory(const char* fileName, unsigned char* data, unsigned int dataSize);
-PNTR_APP_API void pntr_unload_sound(pntr_sound* sound);
-PNTR_APP_API void pntr_play_sound(pntr_sound* sound, bool loop);
-PNTR_APP_API void pntr_stop_sound(pntr_sound* sound);
-PNTR_APP_API void* pntr_app_userdata(pntr_app* app);
-PNTR_APP_API void pntr_app_set_userdata(pntr_app* app, void* userData);
-PNTR_APP_API int pntr_app_width(pntr_app* app);
-PNTR_APP_API int pntr_app_height(pntr_app* app);
-PNTR_APP_API float pntr_app_delta_time(pntr_app* app);
-PNTR_APP_API bool pntr_app_key_pressed(pntr_app* app, pntr_app_key key);
-PNTR_APP_API bool pntr_app_key_down(pntr_app* app, pntr_app_key key);
-PNTR_APP_API bool pntr_app_key_released(pntr_app* app, pntr_app_key key);
-PNTR_APP_API bool pntr_app_key_up(pntr_app* app, pntr_app_key key);
-PNTR_APP_API bool pntr_app_gamepad_button_pressed(pntr_app* app, int gamepad, pntr_app_gamepad_button key);
-PNTR_APP_API bool pntr_app_gamepad_button_down(pntr_app* app, int gamepad, pntr_app_gamepad_button key);
-PNTR_APP_API bool pntr_app_gamepad_button_released(pntr_app* app, int gamepad, pntr_app_gamepad_button key);
-PNTR_APP_API bool pntr_app_gamepad_button_up(pntr_app* app, int gamepad, pntr_app_gamepad_button key);
-PNTR_APP_API int pntr_app_mouse_x(pntr_app* app);
-PNTR_APP_API int pntr_app_mouse_y(pntr_app* app);
-PNTR_APP_API int pntr_app_mouse_delta_x(pntr_app* app);
-PNTR_APP_API int pntr_app_mouse_delta_y(pntr_app* app);
-PNTR_APP_API bool pntr_app_mouse_button_pressed(pntr_app* app, pntr_app_mouse_button button);
-PNTR_APP_API bool pntr_app_mouse_button_down(pntr_app* app, pntr_app_mouse_button button);
-PNTR_APP_API bool pntr_app_mouse_button_released(pntr_app* app, pntr_app_mouse_button button);
-PNTR_APP_API bool pntr_app_mouse_button_up(pntr_app* app, pntr_app_mouse_button button);
-PNTR_APP_API void pntr_app_set_title(pntr_app* app, const char* title);
-PNTR_APP_API bool pntr_app_set_size(pntr_app* app, int width, int height);
-PNTR_APP_API void* pntr_app_file_data(pntr_app* app, unsigned int* size, bool unloadOnExit);
+int pntr_app_width(pntr_app* app);
+int pntr_app_height(pntr_app* app);
+void pntr_app_set_title(pntr_app* app, const char* title);
+const char* pntr_app_title(pntr_app* app);
+void* pntr_app_userdata(pntr_app* app);
+void pntr_app_set_userdata(pntr_app* app, void* userData);
+bool pntr_app_set_size(pntr_app* app, int width, int height);
+void pntr_app_set_icon(pntr_app* app, pntr_image* icon);
+float pntr_app_delta_time(pntr_app* app);
+int pntr_app_fps(pntr_app* app);
+void pntr_app_set_clipboard(pntr_app* app, const char* text, int len);
+const char* pntr_app_clipboard(pntr_app* app);
+void pntr_app_set_save_size(pntr_app* app, size_t size);
+size_t pntr_app_save_size(pntr_app* app);
+bool pntr_app_has_feature(pntr_app* app, pntr_app_feature feature);
+
+// Input
+bool pntr_app_key_pressed(pntr_app* app, pntr_app_key key);
+bool pntr_app_key_down(pntr_app* app, pntr_app_key key);
+bool pntr_app_key_released(pntr_app* app, pntr_app_key key);
+bool pntr_app_key_up(pntr_app* app, pntr_app_key key);
+bool pntr_app_gamepad_button_pressed(pntr_app* app, int gamepad, pntr_app_gamepad_button key);
+bool pntr_app_gamepad_button_down(pntr_app* app, int gamepad, pntr_app_gamepad_button key);
+bool pntr_app_gamepad_button_released(pntr_app* app, int gamepad, pntr_app_gamepad_button key);
+float pntr_app_mouse_x(pntr_app* app);
+float pntr_app_mouse_y(pntr_app* app);
+float pntr_app_mouse_delta_x(pntr_app* app);
+float pntr_app_mouse_delta_y(pntr_app* app);
+bool pntr_app_mouse_button_pressed(pntr_app* app, pntr_app_mouse_button button);
+bool pntr_app_mouse_button_down(pntr_app* app, pntr_app_mouse_button button);
+bool pntr_app_mouse_button_released(pntr_app* app, pntr_app_mouse_button button);
+bool pntr_app_mouse_button_up(pntr_app* app, pntr_app_mouse_button button);
+int pntr_app_mouse_wheel(pntr_app* app);
+int pntr_app_mouse_wheel_x(pntr_app* app);
+bool pntr_app_show_mouse(pntr_app* app, bool toggle);
+pntr_app_key pntr_app_key_from_name(const char* name);
+pntr_app_gamepad_button pntr_app_gamepad_button_from_name(const char* name);
+pntr_app_mouse_button pntr_app_mouse_button_from_name(const char* name);
+
+// Utility
+int pntr_app_random(pntr_app* app, int min, int max);
+float pntr_app_random_float(pntr_app* app, float min, float max);
+uint64_t pntr_app_random_seed(pntr_app* app);
+void pntr_app_random_set_seed(pntr_app* app, uint64_t seed);
+void pntr_app_log(pntr_app_log_type type, const char* message);
+void pntr_app_log_ex(pntr_app_log_type type, const char* message, ...);
+void* pntr_app_load_arg_file(pntr_app* app, unsigned int* size);
+bool pntr_app_letterbox(int screenWidth, int screenHeight, int surfaceWidth, int surfaceHeight, float* outX, float* outY, float* outWidth, float* outHeight);
+bool pntr_app_unproject_mouse(int screenWidth, int screenHeight, float destX, float destY, float destWidth, float destHeight, float* x, float* y);
+
+// Sounds
+pntr_sound* pntr_load_sound(const char* fileName);
+pntr_sound* pntr_load_sound_from_memory(pntr_app_sound_type type, unsigned char* data, unsigned int dataSize);
+void pntr_unload_sound(pntr_sound* sound);
+void pntr_play_sound(pntr_sound* sound, bool loop);
+void pntr_stop_sound(pntr_sound* sound);
+void pntr_set_volume(pntr_sound* sound, float volume);
+bool pntr_sound_playing(pntr_sound* sound);
+pntr_app_sound_type pntr_app_get_file_sound_type(const char* fileName);
 ```
 
 ## Build
@@ -121,43 +144,47 @@ There are a few platforms supported by pntr_app, which have their own build meth
 
 ### Desktop
 
-To build the raylib and SDL applications, use [CMake](https://cmake.org/). Depends on either [raylib](https://www.raylib.com/), or [SDL](https://www.libsdl.org/) along with [SDL_mixer](https://github.com/libsdl-org/SDL_mixer)...
+To build the raylib, SDL and RGFW applications, use [CMake](https://cmake.org/). Depends on either [raylib](https://www.raylib.com/), [SDL](https://www.libsdl.org/) along with [SDL_mixer](https://github.com/libsdl-org/SDL_mixer), or [RGFW](https://github.com/ColleagueRiley/RGFW)...
 
 ``` bash
 cmake -B build
 cmake --build build
 ```
 
+The RGFW example fetches RGFW automatically. On Linux, it needs the X11 and Xrandr development packages, like `libx11-dev` and `libxrandr-dev`.
+
+The minifb example fetches [minifb](https://github.com/emoon/minifb) automatically. On Linux, it needs the X11, OpenGL and xkbcommon development packages, like `libx11-dev`, `libgl1-mesa-dev` and `libxkbcommon-dev`.
+
 You can disable building some examples by using...
 
 ``` bash
-cmake -B build -DPNTR_APP_BUILD_EXAMPLE_SDL=false -DPNTR_APP_BUILD_EXAMPLE_RAYLIB=false
+cmake -B build -DPNTR_APP_BUILD_EXAMPLE_SDL=false -DPNTR_APP_BUILD_EXAMPLE_RAYLIB=false -DPNTR_APP_BUILD_EXAMPLE_RGFW=false -DPNTR_APP_BUILD_EXAMPLE_MINIFB=false
 cmake --build build
 ```
 
-### libretro
+### ESP32
 
-To build the libretro core, use `make`. Depends on [libretro-common](https://github.com/libretro/libretro-common).
-
-``` bash
-git submodule update --init
-cd example
-make
-```
-
-#### libretro WASM
+Build for an ESP32 with an SPI display using [PlatformIO](https://platformio.org/). The
+default board profile is the ESP32-2432S028R "Cheap Yellow Display".
 
 ``` bash
-cd example
-emmake make platform=emscripten
+cd example/esp32
+pio run -e cyd -t upload -t monitor
 ```
+
+Keep the screen small. pntr allocates it as one contiguous RGBA8888 buffer, and a board
+without PSRAM cannot hand out 320x240x4 bytes in one block, so declare something like
+160x120 in `Main()` and let the platform upscale it onto the panel.
+
+Define `PNTR_APP_ESP32_SD` to mount a microSD card and point `pntr_load_file()` and
+`pntr_save_file()` at it. See [example/esp32](example/esp32) for the details.
 
 ### Web
 
 Build for the web with [Emscripten](https://emscripten.org/) and raylib. Depends on [emsdk](https://emscripten.org/docs/tools_reference/emsdk.html).
 
 ``` bash
-emcmake cmake -B build -DPLATFORM=Web -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXE_LINKER_FLAGS="-s USE_GLFW=3" -DCMAKE_EXECUTABLE_SUFFIX=".html"
+emcmake cmake -B build -DPNTR_APP_BUILD_EXAMPLE_RAYLIB=false -DPNTR_APP_BUILD_EXAMPLE_WEB=true
 emmake make -C build
 emrun build/example/index.html
 ```
@@ -171,3 +198,5 @@ Unless stated otherwise, all works are:
 ... and licensed under:
 
 - [zlib License](LICENSE)
+
+The vendored third-party headers in `include/external/` keep their own licences, which are listed in [include/external/README.md](include/external/README.md).
