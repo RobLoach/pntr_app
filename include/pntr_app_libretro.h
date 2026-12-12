@@ -1012,10 +1012,20 @@ bool retro_load_game(const struct retro_game_info *info) {
         return false;
     }
 
-    // Set up the command line argument file data.
-    app->argFileData = info != NULL ? (char*)info->data : NULL;
-    app->argFileDataSize = info != NULL ? (unsigned int)info->size : 0;
-    app->argFileDataDoNotUnload = true; // libretro owns this data
+    // Set up the command line argument file data. The frontend only keeps it until
+    // retro_load_game() returns, so keep a copy for pntr_app_load_arg_file().
+    app->argFileData = NULL;
+    app->argFileDataSize = 0;
+    app->argFileDataDoNotUnload = false;
+    if (info != NULL && info->data != NULL && info->size > 0) {
+        app->argFileData = pntr_load_memory(info->size);
+        if (app->argFileData == NULL) {
+            pntr_unload_memory(app);
+            return false;
+        }
+        pntr_memory_copy(app->argFileData, (void*)info->data, info->size);
+        app->argFileDataSize = (unsigned int)info->size;
+    }
 
     // Set up the frame time callback.
     struct retro_frame_time_callback retro_frame_time;
