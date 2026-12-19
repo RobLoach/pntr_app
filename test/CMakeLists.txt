@@ -132,3 +132,15 @@ if(UNIX)
     )
     set_tests_properties(pntr_app_tcl_test_stdin_replies PROPERTIES PASS_REGULAR_EXPRESSION "^\na\\\\nb\\\\\\\\c\nerror: stdin:3: bad\\\\nthing\n$")
 endif()
+
+# The README's example still draws the screenshot it shows, run beside a copy of the example's resources.
+if (TARGET pntr_app_example_tcl)
+    set(hello ${CMAKE_CURRENT_BINARY_DIR}/hello)
+    file(COPY ${PROJECT_SOURCE_DIR}/example/hello.tcl ${PROJECT_SOURCE_DIR}/example/resources DESTINATION ${hello})
+    configure_file(${PROJECT_SOURCE_DIR}/example/hello.png ${hello}/expected.png COPYONLY)
+    file(WRITE ${hello}/check.tcl "source hello.tcl\nscale 2\nassert image expected.png\n")
+    add_test(NAME pntr_app_example_tcl_hello
+        COMMAND pntr_app_example_tcl --script=check.tcl
+        WORKING_DIRECTORY ${hello}
+    )
+endif()

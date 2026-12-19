@@ -163,6 +163,19 @@ cmake --build build
 
 Define `PNTR_APP_TCL` to run without a window, driven by a [Tcl](https://www.tcl-lang.org/) script from stdin or a `--script=FILE`. It runs on [pntr_tcl](https://github.com/RobLoach/pntr_tcl), which needs to be on the include path, with the screen as its image, so scripts have variables, loops, procedures and `format`. Frames only advance when a command asks for them, so the same script always produces the same pixels. Use it to test with assertions and reference images, or to record screenshots and GIF frames for documentation.
 
+``` tcl
+# hello.tcl: cd example && ../build/example/pntr_app_example_tcl --script=hello.tcl
+frame 30
+key h
+hold key right 40
+click 180 50
+key space
+frame 6
+screenshot hello.png 2
+```
+
+![hello.png](example/hello.png)
+
 ``` bash
 # Commands from stdin, each running once it's complete, and replying with one line: its result,
 # or "error: stdin:3: ...", with newlines escaped as \n. puts goes to stderr, so another program
@@ -172,31 +185,6 @@ printf 'frame 10\nkey space\nframe 5\nscreenshot out.png 2\n' | ./build/example/
 # A script from a file, where errors say which line they're on, like "test.tcl:5: ...".
 # Use --update to save new reference images.
 ./build/example/pntr_app_example_tcl --script=test.tcl
-```
-
-``` tcl
-# test.tcl
-frame 30
-until 120 {assert pixel 10 10 white}
-drag 40 80 200 60 20
-hold key right 15
-type hello
-assert pixel 0 0 #000000
-assert image expected.png 2 diff.png
-assert {[frame 0] > 100}
-record frames/%03d.png 60
-
-# Walk right, saving a screenshot every 10 frames.
-for {set i 0} {$i < 5} {incr i} {
-    hold key right 10
-    screenshot [format walk_%d.png $i]
-}
-
-# Draw on top of the screen, then save it.
-cursor
-rect 10 10 100 20 red 2
-text 12 40 yellow "Look here"
-screenshot annotated.png
 ```
 
 Along with Tcl, and pntr_tcl's drawing, image and assertion commands, the application gets commands for frames, the keyboard, the mouse, gamepads, file drops, save states, cheats and sounds. [pntr_app_tcl.h](include/pntr_app_tcl.h) describes each one.
