@@ -483,6 +483,14 @@ struct pntr_app {
     prand_t prand;
 
     /**
+     * The seed the random number generator was given, as seeding it changes prand_t::seed.
+     *
+     * @see pntr_app_random_seed()
+     * @see pntr_app_random_set_seed()
+     */
+    uint64_t randomSeed;
+
+    /**
      * The managed clipboard data.
      *
      * @see pntr_app_set_clipboard()
@@ -648,7 +656,7 @@ PNTR_APP_API float pntr_app_random_float(pntr_app* app, float min, float max);
 PNTR_APP_API void pntr_app_random_set_seed(pntr_app* app, uint64_t seed);
 
 /**
- * Get the currently active random number generator seed.
+ * Get the seed that the random number generator was last given, which repeats its numbers when given again.
  */
 PNTR_APP_API uint64_t pntr_app_random_seed(pntr_app* app);
 
@@ -1957,13 +1965,14 @@ PNTR_APP_API uint64_t pntr_app_random_seed(pntr_app* app) {
     if (app == NULL) {
         return 0;
     }
-    return app->prand.seed;
+    return app->randomSeed;
 }
 
 PNTR_APP_API void pntr_app_random_set_seed(pntr_app* app, uint64_t seed) {
     if (app == NULL) {
         return;
     }
+    app->randomSeed = seed;
     prand_init(&app->prand, seed);
 }
 
