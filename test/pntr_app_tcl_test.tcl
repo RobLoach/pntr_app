@@ -73,6 +73,15 @@ pixel 34 3 yellow
 arc 48 20 8 0 180 purple
 polyline pink 2 40 2 60 2 60 10
 cursor
+
+# A hidden mouse cursor isn't drawn.
+assert {[mouseshown] == 1}
+assert {[showmouse 0] == 1 && [mouseshown] == 0}
+lassign [mouse] x y
+set under [pixel $x $y]
+cursor red
+assert {[pixel $x $y] eq $under}
+showmouse 1
 assert pixel 3 3 green
 assert pixel 34 3 yellow
 assert pixel 48 27 purple

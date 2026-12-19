@@ -189,6 +189,15 @@ static TCL_Result hush(TCL* tcl, int argc, const char* argv[], void* userdata) {
     return TCL_SetResult(tcl, pntr_sound_playing(sound) ? "playing" : "");
 }
 
+/**
+ * showmouse 0|1: shows or hides the mouse cursor, like an application would.
+ */
+static TCL_Result show_mouse(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    (void)argc;
+    (void)userdata;
+    return TCL_SetResultInt(tcl, pntr_app_show_mouse(pntr_tcl_get(tcl)->userData, atoi(argv[1]) != 0) ? 1 : 0);
+}
+
 static bool Init(pntr_app* app) {
     pntr_tcl* tcl = pntr_app_tcl(app);
     ASSERT(tcl != NULL);
@@ -196,6 +205,8 @@ static bool Init(pntr_app* app) {
     ASSERT(TCL_CreateCommand(tcl->tcl, "stopat", stop_at, NULL, NULL) == TCL_OK);
     ASSERT(TCL_CreateCommand(tcl->tcl, "beep", beep, NULL, NULL) == TCL_OK);
     ASSERT(TCL_CreateCommand(tcl->tcl, "hush", hush, NULL, NULL) == TCL_OK);
+    ASSERT(TCL_CreateCommand(tcl->tcl, "showmouse", show_mouse, NULL, NULL) == TCL_OK);
+    ASSERT(pntr_app_has_feature(app, PNTR_APP_FEATURE_CURSOR));
 
     // The platform takes the data, which it doesn't need to play the sound.
     unsigned char* data = (unsigned char*)pntr_load_memory(4);
