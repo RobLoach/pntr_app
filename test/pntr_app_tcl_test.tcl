@@ -40,7 +40,12 @@ load pntr_app_tcl_test.sav
 # A save that can't be written fails, as does loading a file that isn't a save.
 assert {[catch {save missing/pntr_app_tcl_test.sav} message] && $message eq {couldn't save "missing/pntr_app_tcl_test.sav"}}
 assert {[catch {load pntr_app_tcl_test_exit.tcl} message] && $message eq {couldn't load "pntr_app_tcl_test_exit.tcl"}}
-seed 1234
+# The seed is the one given, even when it's larger than a Tcl number, or wraps around.
+seed 18446744073709551615
+assert {[seed] eq "18446744073709551615"}
+seed -1
+assert {[seed] eq "18446744073709551615"}
+assert {[seed 1234] eq "1234"}
 
 # Key names ignore case.
 keydown ENTER

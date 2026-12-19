@@ -70,7 +70,7 @@
  *     cheatreset                         Clear all cheats.
  *     clipboard ?text?                   Get or set the clipboard text.
  *     title                              Get the window title.
- *     seed seed                          Set the random seed.
+ *     seed ?seed?                        Get the random seed, or set it, to repeat a run.
  *
  * Sound, which makes no noise, but plays like it, with sounds that aren't looping playing until the
  * end of the frame after they start.
@@ -156,7 +156,8 @@ typedef struct pntr_app_tcl_platform {
 #define PNTR_APP_TCL_IMPLEMENTATION_ONCE
 
 #include <stdio.h> // fgets(), printf()
-#include <stdlib.h> // strtol(), malloc()
+#include <errno.h> // errno
+#include <stdlib.h> // strtol(), strtoull(), malloc()
 #include <string.h> // strcmp(), strncmp(), memcpy()
 
 bool pntr_app_platform_events(pntr_app* app) {
@@ -937,13 +938,24 @@ static TCL_Result _pntr_app_tcl_title(TCL* tcl, int argc, const char* argv[], vo
 
 static TCL_Result _pntr_app_tcl_seed(TCL* tcl, int argc, const char* argv[], void* userdata) {
     (void)userdata;
-    int seed = 0;
-    if (TCL_CheckArgs(tcl, argc, 1, 1, "seed seed") != TCL_OK || pntr_tcl_get_int(tcl, argv[1], &seed) != TCL_OK) {
+    pntr_app* app = _pntr_app_tcl_app(tcl);
+    if (TCL_CheckArgs(tcl, argc, 0, 1, "seed ?seed?") != TCL_OK) {
         return TCL_ERROR;
     }
-    // Any integer is a seed, with negative ones wrapping around, like casting them would.
-    pntr_app_random_set_seed(_pntr_app_tcl_app(tcl), (uint64_t)(int64_t)seed);
-    return TCL_OK;
+    if (argc > 1) {
+        // Any 64-bit whole number is a seed, like the ones seed gets, with negative ones wrapping
+        // around, like casting them would.
+        const char* text = argv[1];
+        bool negative = text[0] == '-';
+        char* end = NULL;
+        errno = 0;
+        unsigned long long seed = strtoull(text + (negative ? 1 : 0), &end, 10);
+        if (end == text + (negative ? 1 : 0) || *end != '\0' || errno == ERANGE || text[negative ? 1 : 0] == '-' || text[negative ? 1 : 0] == '+') {
+            return TCL_Error(tcl, "expected a seed, a whole number, but got \"%s\"", text);
+        }
+        pntr_app_random_set_seed(app, negative ? (uint64_t)0 - (uint64_t)seed : (uint64_t)seed);
+    }
+    return TCL_SetResultFormat(tcl, "%llu", (unsigned long long)pntr_app_random_seed(app));
 }
 
 // Sound
