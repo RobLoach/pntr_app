@@ -50,7 +50,8 @@
  *     mouseup ?button?                   Release a mouse button, without running a frame.
  *     drag x1 y1 x2 y2 ?frames? ?button? Press at the start, move to the end over the frames, then release.
  *     wheel y ?x?                        Scroll the mouse wheel.
- *     cursor ?color?                     Draw a mouse pointer at the mouse position.
+ *     cursor ?color?                     Draw a mouse pointer at the mouse position, unless the application hid it.
+ *     mouseshown                         Whether the application shows the mouse cursor, 1 or 0.
  *
  * Gamepad
  *     gamepad button ?index?             Tap a gamepad button, like a, start, or lb. Takes two frames.
@@ -111,7 +112,7 @@
 #define PNTR_APP_TCL_H__
 
 // Platform capabilities, reported by pntr_app_has_feature().
-// No window title, icon or cursor.
+// No window title or icon.
 #define PNTR_APP_HAS_KEYBOARD
 #define PNTR_APP_HAS_MOUSE
 #define PNTR_APP_HAS_GAMEPAD
@@ -147,6 +148,7 @@ typedef struct pntr_app_tcl_platform {
     int frame; /** How many frames have run. */
     bool stopped; /** The application closed, or the script called exit. */
     int exitCode; /** The exit code given to exit. */
+    bool mouseHidden; /** The application hid the mouse cursor, with pntr_app_show_mouse(). */
 } pntr_app_tcl_platform;
 
 #endif  // PNTR_APP_TCL_H__
@@ -296,6 +298,20 @@ static void _pntr_app_tcl_sounds_frame(void) {
         }
     }
 }
+
+#ifndef PNTR_APP_SHOW_MOUSE
+#define PNTR_APP_SHOW_MOUSE pntr_app_tcl_show_mouse
+/**
+ * Remembers whether the mouse cursor is shown, for the cursor and mouseshown commands.
+ */
+bool pntr_app_tcl_show_mouse(pntr_app* app, bool show) {
+    if (app->platform == NULL) {
+        return false;
+    }
+    ((pntr_app_tcl_platform*)app->platform)->mouseHidden = !show;
+    return true;
+}
+#endif
 
 PNTR_APP_API struct pntr_tcl* pntr_app_tcl(pntr_app* app) {
     if (app == NULL || app->platform == NULL) {
@@ -776,6 +792,15 @@ static TCL_Result _pntr_app_tcl_drag(TCL* tcl, int argc, const char* argv[], voi
     return _pntr_app_tcl_frames(tcl, 1);
 }
 
+static TCL_Result _pntr_app_tcl_mouseshown(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    (void)argv;
+    (void)userdata;
+    if (argc != 1) {
+        return TCL_WrongArgs(tcl, "mouseshown");
+    }
+    return TCL_SetResultInt(tcl, _pntr_app_tcl_platform(tcl)->mouseHidden ? 0 : 1);
+}
+
 static TCL_Result _pntr_app_tcl_wheel(TCL* tcl, int argc, const char* argv[], void* userdata) {
     (void)userdata;
     pntr_app_event event = _pntr_app_tcl_event_of(_pntr_app_tcl_app(tcl), PNTR_APP_EVENTTYPE_MOUSE_WHEEL);
@@ -794,8 +819,12 @@ static TCL_Result _pntr_app_tcl_cursor(TCL* tcl, int argc, const char* argv[], v
         return TCL_ERROR;
     }
 
-    // An arrow pointing up and to the left, with a dark outline so it shows on any background.
+    // An arrow pointing up and to the left, with a dark outline so it shows on any background,
+    // unless the application hid it.
     pntr_app* app = _pntr_app_tcl_app(tcl);
+    if (_pntr_app_tcl_platform(tcl)->mouseHidden) {
+        return TCL_OK;
+    }
     int x = (int)app->mouseX, y = (int)app->mouseY;
     pntr_draw_triangle_fill(app->screen, x, y, x, y + 12, x + 8, y + 9, color);
     pntr_draw_line(app->screen, x, y, x, y + 12, PNTR_BLACK);
@@ -1008,6 +1037,7 @@ bool pntr_app_platform_init(pntr_app* app) {
         {"drag", _pntr_app_tcl_drag},
         {"wheel", _pntr_app_tcl_wheel},
         {"cursor", _pntr_app_tcl_cursor},
+        {"mouseshown", _pntr_app_tcl_mouseshown},
 
         // Gamepad
         {"gamepad", _pntr_app_tcl_gamepad},
