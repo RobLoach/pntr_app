@@ -179,6 +179,11 @@ bool Init(pntr_app* app) {
         pntr_app_random_set_seed(app, 5);
         random = pntr_app_random(app, 0, 100);
         ASSERT(random != 39);
+
+        // The seed is the one it was given, so seeding with it again repeats the numbers.
+        ASSERT(pntr_app_random_seed(app) == 5);
+        pntr_app_random_set_seed(app, pntr_app_random_seed(app));
+        ASSERT(pntr_app_random(app, 0, 100) == random);
     }
 
     // pntr_app_random(), pntr_app_random_float()
