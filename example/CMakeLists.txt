@@ -148,6 +148,21 @@ if (PNTR_APP_BUILD_EXAMPLE_CLI AND NOT EMSCRIPTEN)
 
 endif()
 
+# TCL
+if (PNTR_APP_BUILD_EXAMPLE_TCL AND NOT EMSCRIPTEN)
+    find_package(pntr_tcl)
+    add_executable(pntr_app_example_tcl pntr_app_example.c)
+    target_link_libraries(pntr_app_example_tcl PUBLIC pntr pntr_app pntr_tcl)
+    target_compile_definitions(pntr_app_example_tcl PUBLIC PNTR_APP_TCL)
+    set_property(TARGET pntr_app_example_tcl PROPERTY C_STANDARD 11)
+    # Strict Warnings and Errors
+    if(MSVC)
+        target_compile_options(pntr_app_example_tcl PRIVATE /W4 /WX)
+    else()
+        target_compile_options(pntr_app_example_tcl PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+endif()
+
 
 # Libretro core
 if (PNTR_APP_BUILD_EXAMPLE_RETRO AND NOT EMSCRIPTEN)
