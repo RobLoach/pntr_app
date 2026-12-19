@@ -37,7 +37,14 @@ assert {[clipboard] eq "hello world"}
 assert {[title] eq "pntr_app_tcl_test"}
 save pntr_app_tcl_test.sav
 load pntr_app_tcl_test.sav
+# A save that can't be written fails, as does loading a file that isn't a save.
+assert {[catch {save missing/pntr_app_tcl_test.sav} message] && $message eq {couldn't save "missing/pntr_app_tcl_test.sav"}}
+assert {[catch {load pntr_app_tcl_test_exit.tcl} message] && $message eq {couldn't load "pntr_app_tcl_test_exit.tcl"}}
 seed 1234
+
+# Key names ignore case.
+keydown ENTER
+keyup Enter
 
 # Screen
 size 32 16

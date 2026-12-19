@@ -36,7 +36,7 @@
  *     exit ?code?                        Stop the script, successfully unless the code says otherwise.
  *
  * Keyboard
- *     key key                            Tap a key, like enter, a, or shift+down. Takes two frames.
+ *     key key                            Tap a key, like enter, a, or shift+down, ignoring case. Takes two frames.
  *     keydown key                        Press a key, without running a frame.
  *     keyup key                          Release a key, without running a frame.
  *     type text                          Tap a key for each character, holding shift for capitals and
@@ -142,8 +142,8 @@ typedef struct pntr_app_tcl_platform {
 #ifndef PNTR_APP_TCL_IMPLEMENTATION_ONCE
 #define PNTR_APP_TCL_IMPLEMENTATION_ONCE
 
-#include <stdio.h> // fgets(), fopen(), printf()
-#include <stdlib.h> // atoi(), strtol(), malloc()
+#include <stdio.h> // fgets(), printf()
+#include <stdlib.h> // strtol(), malloc()
 #include <string.h> // strcmp(), strncmp(), memcpy()
 
 bool pntr_app_platform_events(pntr_app* app) {
@@ -240,118 +240,6 @@ static TCL_Result _pntr_app_tcl_frames(TCL* tcl, int count) {
     return platform->stopped ? _pntr_app_tcl_stop(tcl) : TCL_OK;
 }
 
-static pntr_app_key _pntr_app_tcl_key(const char* name) {
-    if (name == NULL || name[0] == '\0') {
-        return PNTR_APP_KEY_INVALID;
-    }
-
-    // A single character: letters, digits and punctuation map to their own key.
-    if (name[1] == '\0') {
-        char c = name[0];
-        if (c >= 'a' && c <= 'z') {
-            c = (char)(c - 'a' + 'A');
-        }
-        switch (c) {
-            case ' ': case '\'': case ',': case '-': case '.': case '/': case ';': case '=':
-            case '[': case '\\': case ']': case '`':
-                return (pntr_app_key)c;
-            default:
-                if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) {
-                    return (pntr_app_key)c;
-                }
-                return PNTR_APP_KEY_INVALID;
-        }
-    }
-
-    // Function keys
-    if ((name[0] == 'f' || name[0] == 'F') && name[1] >= '1' && name[1] <= '9') {
-        int number = atoi(name + 1);
-        if (number >= 1 && number <= 25) {
-            return (pntr_app_key)(PNTR_APP_KEY_F1 + number - 1);
-        }
-    }
-
-    static const struct {
-        const char* name;
-        pntr_app_key key;
-    } keys[] = {
-        {"space", PNTR_APP_KEY_SPACE},
-        {"escape", PNTR_APP_KEY_ESCAPE},
-        {"esc", PNTR_APP_KEY_ESCAPE},
-        {"enter", PNTR_APP_KEY_ENTER},
-        {"return", PNTR_APP_KEY_ENTER},
-        {"tab", PNTR_APP_KEY_TAB},
-        {"backspace", PNTR_APP_KEY_BACKSPACE},
-        {"insert", PNTR_APP_KEY_INSERT},
-        {"delete", PNTR_APP_KEY_DELETE},
-        {"right", PNTR_APP_KEY_RIGHT},
-        {"left", PNTR_APP_KEY_LEFT},
-        {"down", PNTR_APP_KEY_DOWN},
-        {"up", PNTR_APP_KEY_UP},
-        {"pageup", PNTR_APP_KEY_PAGE_UP},
-        {"pagedown", PNTR_APP_KEY_PAGE_DOWN},
-        {"home", PNTR_APP_KEY_HOME},
-        {"end", PNTR_APP_KEY_END},
-        {"shift", PNTR_APP_KEY_LEFT_SHIFT},
-        {"ctrl", PNTR_APP_KEY_LEFT_CONTROL},
-        {"control", PNTR_APP_KEY_LEFT_CONTROL},
-        {"alt", PNTR_APP_KEY_LEFT_ALT},
-        {"super", PNTR_APP_KEY_LEFT_SUPER},
-        {"rshift", PNTR_APP_KEY_RIGHT_SHIFT},
-        {"rctrl", PNTR_APP_KEY_RIGHT_CONTROL},
-        {"ralt", PNTR_APP_KEY_RIGHT_ALT},
-        {"rsuper", PNTR_APP_KEY_RIGHT_SUPER},
-        {"menu", PNTR_APP_KEY_MENU},
-    };
-    for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
-        if (strcmp(name, keys[i].name) == 0) {
-            return keys[i].key;
-        }
-    }
-
-    return PNTR_APP_KEY_INVALID;
-}
-
-static pntr_app_gamepad_button _pntr_app_tcl_gamepad_button(const char* name) {
-    static const struct {
-        const char* name;
-        pntr_app_gamepad_button button;
-    } buttons[] = {
-        {"up", PNTR_APP_GAMEPAD_BUTTON_UP},
-        {"right", PNTR_APP_GAMEPAD_BUTTON_RIGHT},
-        {"down", PNTR_APP_GAMEPAD_BUTTON_DOWN},
-        {"left", PNTR_APP_GAMEPAD_BUTTON_LEFT},
-        {"y", PNTR_APP_GAMEPAD_BUTTON_Y},
-        {"b", PNTR_APP_GAMEPAD_BUTTON_B},
-        {"a", PNTR_APP_GAMEPAD_BUTTON_A},
-        {"x", PNTR_APP_GAMEPAD_BUTTON_X},
-        {"lb", PNTR_APP_GAMEPAD_BUTTON_LEFT_SHOULDER},
-        {"lt", PNTR_APP_GAMEPAD_BUTTON_LEFT_TRIGGER},
-        {"rb", PNTR_APP_GAMEPAD_BUTTON_RIGHT_SHOULDER},
-        {"rt", PNTR_APP_GAMEPAD_BUTTON_RIGHT_TRIGGER},
-        {"select", PNTR_APP_GAMEPAD_BUTTON_SELECT},
-        {"menu", PNTR_APP_GAMEPAD_BUTTON_MENU},
-        {"start", PNTR_APP_GAMEPAD_BUTTON_START},
-        {"l3", PNTR_APP_GAMEPAD_BUTTON_LEFT_THUMB},
-        {"r3", PNTR_APP_GAMEPAD_BUTTON_RIGHT_THUMB},
-    };
-    for (size_t i = 0; name != NULL && i < sizeof(buttons) / sizeof(buttons[0]); i++) {
-        if (strcmp(name, buttons[i].name) == 0) {
-            return buttons[i].button;
-        }
-    }
-    return PNTR_APP_GAMEPAD_BUTTON_UNKNOWN;
-}
-
-static pntr_app_mouse_button _pntr_app_tcl_mouse_button(const char* name) {
-    if (name == NULL || strcmp(name, "left") == 0) return PNTR_APP_MOUSE_BUTTON_LEFT;
-    if (strcmp(name, "right") == 0) return PNTR_APP_MOUSE_BUTTON_RIGHT;
-    if (strcmp(name, "middle") == 0) return PNTR_APP_MOUSE_BUTTON_MIDDLE;
-    if (strcmp(name, "x1") == 0) return PNTR_APP_MOUSE_BUTTON_X1;
-    if (strcmp(name, "x2") == 0) return PNTR_APP_MOUSE_BUTTON_X2;
-    return PNTR_APP_MOUSE_BUTTON_UNKNOWN;
-}
-
 static bool _pntr_app_tcl_is_modifier(pntr_app_key key) {
     return key >= PNTR_APP_KEY_LEFT_SHIFT && key <= PNTR_APP_KEY_RIGHT_SUPER;
 }
@@ -390,7 +278,7 @@ static bool _pntr_app_tcl_push_keys(pntr_app* app, const char* combo, bool down,
         }
         memcpy(name, start, length);
         name[length] = '\0';
-        keys[count] = _pntr_app_tcl_key(name);
+        keys[count] = pntr_app_key_from_name(name);
         if (keys[count] == PNTR_APP_KEY_INVALID) {
             return false;
         }
@@ -464,7 +352,7 @@ static TCL_Result _pntr_app_tcl_push_input(TCL* tcl, const char* device, const c
         return _pntr_app_tcl_push_keys(app, name, down, _PNTR_APP_TCL_KEYS_ALL) ? TCL_OK : TCL_Error(tcl, "unknown key \"%s\"", name);
     }
     if (strcmp(device, "mouse") == 0) {
-        pntr_app_mouse_button button = _pntr_app_tcl_mouse_button(name);
+        pntr_app_mouse_button button = pntr_app_mouse_button_from_name(name);
         if (button == PNTR_APP_MOUSE_BUTTON_UNKNOWN) {
             return TCL_Error(tcl, "unknown mouse button \"%s\", use left, right, middle, x1 or x2", name);
         }
@@ -472,7 +360,7 @@ static TCL_Result _pntr_app_tcl_push_input(TCL* tcl, const char* device, const c
         return TCL_OK;
     }
 
-    pntr_app_gamepad_button button = _pntr_app_tcl_gamepad_button(name);
+    pntr_app_gamepad_button button = pntr_app_gamepad_button_from_name(name);
     if (button == PNTR_APP_GAMEPAD_BUTTON_UNKNOWN) {
         return TCL_Error(tcl, "unknown gamepad button \"%s\"", name);
     }
@@ -689,7 +577,7 @@ static TCL_Result _pntr_app_tcl_type(TCL* tcl, int argc, const char* argv[], voi
     const char* text = argv[1];
     for (const char* c = text; *c != '\0'; c++) {
         char name[2] = {*c, '\0'};
-        if (_pntr_app_tcl_key(name) == PNTR_APP_KEY_INVALID && _pntr_app_tcl_shifted(*c) == 0) {
+        if (pntr_app_key_from_name(name) == PNTR_APP_KEY_INVALID && _pntr_app_tcl_shifted(*c) == 0) {
             return TCL_Error(tcl, "there's no key for \"%c\"", *c);
         }
     }
@@ -884,7 +772,9 @@ static TCL_Result _pntr_app_tcl_save(TCL* tcl, int argc, const char* argv[], voi
     pntr_app_event event = {0};
     event.app = _pntr_app_tcl_app(tcl);
     event.type = PNTR_APP_EVENTTYPE_SAVE;
-    pntr_app_manual_save_load_data(event.app, &event, argv[1]);
+    if (!pntr_app_manual_save_load_data(event.app, &event, argv[1])) {
+        return TCL_Error(tcl, "couldn't save \"%s\"", argv[1]);
+    }
     return TCL_OK;
 }
 
@@ -893,16 +783,12 @@ static TCL_Result _pntr_app_tcl_load(TCL* tcl, int argc, const char* argv[], voi
     if (_pntr_app_tcl_args(tcl, argc, 1, 1, "load file") != TCL_OK) {
         return TCL_ERROR;
     }
-    FILE* file = fopen(argv[1], "rb");
-    if (file == NULL) {
-        return TCL_Error(tcl, "couldn't open \"%s\"", argv[1]);
-    }
-    fclose(file);
-
     pntr_app_event event = {0};
     event.app = _pntr_app_tcl_app(tcl);
     event.type = PNTR_APP_EVENTTYPE_LOAD;
-    pntr_app_manual_save_load_data(event.app, &event, argv[1]);
+    if (!pntr_app_manual_save_load_data(event.app, &event, argv[1])) {
+        return TCL_Error(tcl, "couldn't load \"%s\"", argv[1]);
+    }
     return TCL_OK;
 }
 
