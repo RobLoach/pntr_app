@@ -79,9 +79,22 @@ assert pixel 48 27 purple
 assert pixel 60 6 pink
 screenshot pntr_app_tcl_test_draw.png
 
+# Sound: a sound that isn't looping plays until the end of the frame after it starts.
+assert {[sounds] == 0}
+beep
+frame
+assert {[sounds] == 1}
+frame
+assert {[sounds] == 0}
+beep loop
+frame 2
+assert {[sounds] == 1}
+assert {[hush] eq ""}
+assert {[sounds] == 0 && [soundsplayed] == 2}
+
 # Scripts
 source pntr_app_tcl_test_source.tcl
-assert {[frame 0] == 107}
+assert {[frame 0] == 111}
 puts [format "done after %d frames" [frame 0]]
 exit
 

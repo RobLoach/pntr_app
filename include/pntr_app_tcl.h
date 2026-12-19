@@ -72,6 +72,11 @@
  *     title                              Get the window title.
  *     seed seed                          Set the random seed.
  *
+ * Sound, which makes no noise, but plays like it, with sounds that aren't looping playing until the
+ * end of the frame after they start.
+ *     sounds                             How many sounds are playing.
+ *     soundsplayed                       How many times a sound has started playing.
+ *
  * Applications add their own commands to pntr_app_tcl()'s interpreter, usually in init().
  *
  * @code
@@ -106,13 +111,21 @@
 #define PNTR_APP_TCL_H__
 
 // Platform capabilities, reported by pntr_app_has_feature().
-// No sound, window title, icon or cursor.
+// No window title, icon or cursor.
 #define PNTR_APP_HAS_KEYBOARD
 #define PNTR_APP_HAS_MOUSE
 #define PNTR_APP_HAS_GAMEPAD
 #define PNTR_APP_HAS_FILE_DROPPED
 #define PNTR_APP_HAS_SAVE_LOAD
 #define PNTR_APP_HAS_CHEAT
+
+// The clipboard is the text the core keeps, as there's no system clipboard to share it with.
+#ifndef PNTR_APP_CLIPBOARD
+    #define PNTR_APP_CLIPBOARD(app) ((void)(app), (const char*)NULL)
+#endif
+#ifndef PNTR_APP_SET_CLIPBOARD
+    #define PNTR_APP_SET_CLIPBOARD(app, text) ((void)(app), (void)(text))
+#endif
 
 // The TCL platform runs its own loop, running the script's commands between frames.
 #ifndef PNTR_APP_NO_ENTRY
@@ -187,6 +200,103 @@ bool pntr_app_platform_set_size(pntr_app* app, int width, int height) {
     }
 #endif
 
+// Sound
+
+/**
+ * A sound, which makes no noise, but plays like one, so that scripts can check what's playing.
+ */
+typedef struct pntr_app_tcl_sound {
+    struct pntr_app_tcl_sound* next; /** The next loaded sound. */
+    bool playing; /** Whether it's playing. */
+    bool loop; /** Whether it plays until it's stopped. */
+    int frames; /** The frames left for a sound that isn't looping, as there's no audio to run out. */
+    float volume; /** The volume, from 0 to 1. */
+} pntr_app_tcl_sound;
+
+/** The loaded sounds, which can be loaded before the platform is. */
+static pntr_app_tcl_sound* _pntr_app_tcl_loaded_sounds = NULL;
+
+/** How many times a sound has started playing. */
+static int _pntr_app_tcl_sounds_played = 0;
+
+#ifndef PNTR_APP_LOAD_SOUND_FROM_MEMORY
+#define PNTR_APP_LOAD_SOUND_FROM_MEMORY pntr_app_tcl_load_sound_from_memory
+pntr_sound* pntr_app_tcl_load_sound_from_memory(pntr_app_sound_type type, unsigned char* data, unsigned int dataSize) {
+    (void)dataSize;
+    // The sound owns the data from here, which isn't needed to play it.
+    pntr_unload_file(data);
+    if (type != PNTR_APP_SOUND_TYPE_WAV && type != PNTR_APP_SOUND_TYPE_OGG) {
+        return pntr_set_error(PNTR_ERROR_NOT_SUPPORTED);
+    }
+    pntr_app_tcl_sound* sound = (pntr_app_tcl_sound*)pntr_load_memory(sizeof(pntr_app_tcl_sound));
+    if (sound == NULL) {
+        return NULL;
+    }
+    memset(sound, 0, sizeof(pntr_app_tcl_sound));
+    sound->volume = 1.0f;
+    sound->next = _pntr_app_tcl_loaded_sounds;
+    _pntr_app_tcl_loaded_sounds = sound;
+    return sound;
+}
+#endif
+
+#ifndef PNTR_APP_UNLOAD_SOUND
+#define PNTR_APP_UNLOAD_SOUND pntr_app_tcl_unload_sound
+void pntr_app_tcl_unload_sound(pntr_sound* sound) {
+    for (pntr_app_tcl_sound** link = &_pntr_app_tcl_loaded_sounds; *link != NULL; link = &(*link)->next) {
+        if (*link == (pntr_app_tcl_sound*)sound) {
+            *link = (*link)->next;
+            pntr_unload_memory(sound);
+            return;
+        }
+    }
+}
+#endif
+
+#ifndef PNTR_APP_PLAY_SOUND
+#define PNTR_APP_PLAY_SOUND pntr_app_tcl_play_sound
+void pntr_app_tcl_play_sound(pntr_sound* sound, bool loop) {
+    pntr_app_tcl_sound* audio = (pntr_app_tcl_sound*)sound;
+    audio->playing = true;
+    audio->loop = loop;
+    // Played during a frame, a sound is still playing in the frame after it.
+    audio->frames = 2;
+    _pntr_app_tcl_sounds_played++;
+}
+#endif
+
+#ifndef PNTR_APP_STOP_SOUND
+#define PNTR_APP_STOP_SOUND pntr_app_tcl_stop_sound
+void pntr_app_tcl_stop_sound(pntr_sound* sound) {
+    ((pntr_app_tcl_sound*)sound)->playing = false;
+}
+#endif
+
+#ifndef PNTR_APP_SOUND_PLAYING
+#define PNTR_APP_SOUND_PLAYING pntr_app_tcl_sound_playing
+bool pntr_app_tcl_sound_playing(pntr_sound* sound) {
+    return ((pntr_app_tcl_sound*)sound)->playing;
+}
+#endif
+
+#ifndef PNTR_APP_SET_VOLUME
+#define PNTR_APP_SET_VOLUME pntr_app_tcl_set_volume
+void pntr_app_tcl_set_volume(pntr_sound* sound, float volume) {
+    ((pntr_app_tcl_sound*)sound)->volume = volume;
+}
+#endif
+
+/**
+ * Ends a frame for the sounds, finishing the ones that aren't looping once their frames are up.
+ */
+static void _pntr_app_tcl_sounds_frame(void) {
+    for (pntr_app_tcl_sound* sound = _pntr_app_tcl_loaded_sounds; sound != NULL; sound = sound->next) {
+        if (sound->playing && !sound->loop && --sound->frames <= 0) {
+            sound->playing = false;
+        }
+    }
+}
+
 PNTR_APP_API struct pntr_tcl* pntr_app_tcl(pntr_app* app) {
     if (app == NULL || app->platform == NULL) {
         return NULL;
@@ -235,6 +345,7 @@ static TCL_Result _pntr_app_tcl_frames(TCL* tcl, int count) {
         }
         pntr_app_platform_render(app);
         pntr_app_pre_events(app);
+        _pntr_app_tcl_sounds_frame();
         platform->frame++;
     }
     return platform->stopped ? _pntr_app_tcl_stop(tcl) : TCL_OK;
@@ -835,6 +946,23 @@ static TCL_Result _pntr_app_tcl_seed(TCL* tcl, int argc, const char* argv[], voi
     return TCL_OK;
 }
 
+// Sound
+
+static TCL_Result _pntr_app_tcl_sounds(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    (void)userdata;
+    if (TCL_CheckArgs(tcl, argc, 0, 0, argv[0]) != TCL_OK) {
+        return TCL_ERROR;
+    }
+    if (strcmp(argv[0], "soundsplayed") == 0) {
+        return TCL_SetResultInt(tcl, _pntr_app_tcl_sounds_played);
+    }
+    int playing = 0;
+    for (pntr_app_tcl_sound* sound = _pntr_app_tcl_loaded_sounds; sound != NULL; sound = sound->next) {
+        playing += sound->playing ? 1 : 0;
+    }
+    return TCL_SetResultInt(tcl, playing);
+}
+
 bool pntr_app_platform_init(pntr_app* app) {
     if (app == NULL) {
         return false;
@@ -897,6 +1025,10 @@ bool pntr_app_platform_init(pntr_app* app) {
         {"clipboard", _pntr_app_tcl_clipboard},
         {"title", _pntr_app_tcl_title},
         {"seed", _pntr_app_tcl_seed},
+
+        // Sound
+        {"sounds", _pntr_app_tcl_sounds},
+        {"soundsplayed", _pntr_app_tcl_sounds},
     };
     bool created = true;
     for (size_t i = 0; i < sizeof(commands) / sizeof(commands[0]); i++) {

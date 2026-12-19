@@ -199,7 +199,7 @@ text 12 40 yellow "Look here"
 screenshot annotated.png
 ```
 
-Along with Tcl, and pntr_tcl's drawing, image and assertion commands, the application gets commands for frames, the keyboard, the mouse, gamepads, file drops, save states and cheats. [pntr_app_tcl.h](include/pntr_app_tcl.h) describes each one.
+Along with Tcl, and pntr_tcl's drawing, image and assertion commands, the application gets commands for frames, the keyboard, the mouse, gamepads, file drops, save states, cheats and sounds. [pntr_app_tcl.h](include/pntr_app_tcl.h) describes each one.
 
 Add the application's own commands with `pntr_app_tcl()`, which is NULL on other platforms:
 

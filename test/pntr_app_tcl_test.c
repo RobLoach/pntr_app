@@ -163,11 +163,47 @@ static TCL_Result stop_at(TCL* tcl, int argc, const char* argv[], void* userdata
     return TCL_SetResult(tcl, "");
 }
 
+/**
+ * A sound for the beep and hush commands, loaded from memory, as the platform doesn't read it.
+ */
+static pntr_sound* sound = NULL;
+
+/**
+ * beep ?loop?: plays the sound, looping when given an argument.
+ */
+static TCL_Result beep(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    (void)argv;
+    (void)userdata;
+    pntr_play_sound(sound, argc > 1);
+    return TCL_SetResult(tcl, "");
+}
+
+/**
+ * hush: stops the sound.
+ */
+static TCL_Result hush(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    (void)argc;
+    (void)argv;
+    (void)userdata;
+    pntr_stop_sound(sound);
+    return TCL_SetResult(tcl, pntr_sound_playing(sound) ? "playing" : "");
+}
+
 static bool Init(pntr_app* app) {
     pntr_tcl* tcl = pntr_app_tcl(app);
     ASSERT(tcl != NULL);
     ASSERT(TCL_CreateCommand(tcl->tcl, "typed", get_typed, NULL, NULL) == TCL_OK);
     ASSERT(TCL_CreateCommand(tcl->tcl, "stopat", stop_at, NULL, NULL) == TCL_OK);
+    ASSERT(TCL_CreateCommand(tcl->tcl, "beep", beep, NULL, NULL) == TCL_OK);
+    ASSERT(TCL_CreateCommand(tcl->tcl, "hush", hush, NULL, NULL) == TCL_OK);
+
+    // The platform takes the data, which it doesn't need to play the sound.
+    unsigned char* data = (unsigned char*)pntr_load_memory(4);
+    ASSERT(data != NULL);
+    sound = pntr_load_sound_from_memory(PNTR_APP_SOUND_TYPE_WAV, data, 4);
+    ASSERT(sound != NULL);
+    ASSERT(pntr_app_has_feature(app, PNTR_APP_FEATURE_SOUND));
+    ASSERT(pntr_app_has_feature(app, PNTR_APP_FEATURE_CLIPBOARD));
     return true;
 }
 
@@ -179,6 +215,9 @@ static void assert_image_size(const char* fileName, int width, int height) {
 }
 
 static void Close(pntr_app* app) {
+    pntr_unload_sound(sound);
+    sound = NULL;
+
     // Stopping partway through an input releases it.
     if (stopAt >= 0) {
         ASSERT(!pntr_app_key_down(app, PNTR_APP_KEY_A));
@@ -192,8 +231,8 @@ static void Close(pntr_app* app) {
     }
 
     // frame 3, key a, key shift+down, type "Hi 2", click, gamepad, frame, frame, hold key,
-    // hold gamepad, drag, until, seconds 0.5 at 60 fps, seconds 1 at 30 fps, frame, record, source
-    ASSERT(frames == 3 + 2 + 2 + 4 * 2 + 2 + 2 + 1 + 1 + 6 + 4 + 6 + 4 + 30 + 30 + 1 + 3 + 2);
+    // hold gamepad, drag, until, seconds 0.5 at 60 fps, seconds 1 at 30 fps, frame, record, sound, source
+    ASSERT(frames == 3 + 2 + 2 + 4 * 2 + 2 + 2 + 1 + 1 + 6 + 4 + 6 + 4 + 30 + 30 + 1 + 3 + 4 + 2);
     ASSERT(strcmp(typed, "aHi 2bc") == 0); // key a, type Hi 2, keydown b, hold key c
     ASSERT(shiftDownCount == 1);
     ASSERT(shiftDownReleasedCount == 1); // Down is released while shift is still held, like a keyboard does.
