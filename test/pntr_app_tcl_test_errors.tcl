@@ -25,6 +25,6 @@ check {source pntr_app_tcl_test_recursive.tcl}
 check {fps 0}
 puts [fps]
 check {seconds 1000000}
-check {type "a!:"}
+check {type "a!?"}
 puts [typed]
 puts [frame 0]
