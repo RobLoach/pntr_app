@@ -975,7 +975,22 @@ bool pntr_app_platform_set_size(pntr_app* app, int width, int height) {
         return false;
     }
 
-    SDL_SetWindowSize(platform->window, width, height);
+    // Keep the current window-to-screen scale. app->screen is still the old screen here. A
+    // fullscreen, borderless or maximized window stays as it is, and the new screen is letterboxed into it.
+    int windowWidth, windowHeight;
+    SDL_WindowFlags windowFlags = SDL_GetWindowFlags(platform->window);
+    if ((windowFlags & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_BORDERLESS | SDL_WINDOW_MAXIMIZED)) == 0 &&
+            app->screen != NULL && app->screen->width > 0 && app->screen->height > 0 &&
+            SDL_GetWindowSize(platform->window, &windowWidth, &windowHeight)) {
+        float scaleX = (float)windowWidth / (float)app->screen->width;
+        float scaleY = (float)windowHeight / (float)app->screen->height;
+        float scale = scaleX < scaleY ? scaleX : scaleY;
+        if (scale < 1.0f) {
+            scale = 1.0f;
+        }
+        SDL_SetWindowSize(platform->window, (int)((float)width * scale + 0.5f), (int)((float)height * scale + 0.5f));
+        SDL_SetWindowPosition(platform->window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+    }
 
     // Recreate the screen texture
     if (platform->texture != NULL) {

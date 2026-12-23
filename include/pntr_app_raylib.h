@@ -672,7 +672,26 @@ bool pntr_app_platform_set_size(pntr_app* app, int width, int height) {
 
     pntr_app_raylib_platform* platform = (pntr_app_raylib_platform*)app->platform;
 
-    SetWindowSize(width, height);
+    // Keep the current window-to-screen scale. app->screen is still the old screen here. A
+    // fullscreen, borderless or maximized window stays as it is, and the new screen is letterboxed into it.
+    if (!IsWindowFullscreen() && !IsWindowState(FLAG_BORDERLESS_WINDOWED_MODE) && !IsWindowMaximized() &&
+            app->screen != NULL && app->screen->width > 0 && app->screen->height > 0) {
+        float scaleX = (float)GetScreenWidth() / (float)app->screen->width;
+        float scaleY = (float)GetScreenHeight() / (float)app->screen->height;
+        float scale = scaleX < scaleY ? scaleX : scaleY;
+        if (scale < 1.0f) {
+            scale = 1.0f;
+        }
+        int windowWidth = (int)((float)width * scale + 0.5f);
+        int windowHeight = (int)((float)height * scale + 0.5f);
+        SetWindowSize(windowWidth, windowHeight);
+
+        // Re-center the window on its monitor.
+        int monitor = GetCurrentMonitor();
+        Vector2 monitorPosition = GetMonitorPosition(monitor);
+        SetWindowPosition((int)monitorPosition.x + (GetMonitorWidth(monitor) - windowWidth) / 2,
+                (int)monitorPosition.y + (GetMonitorHeight(monitor) - windowHeight) / 2);
+    }
 
     // Unload the screen texture, it'll get rebuilt at next render
     if (IsTextureValid(platform->screenTexture)) {

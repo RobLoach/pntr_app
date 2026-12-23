@@ -131,6 +131,11 @@ the new backbuffer, leave the screen alone and report failure to the application
 cannot resize should still return `true` if a `width` x `height` buffer will render acceptably
 (the CLI backend does); return `false` only when the new size genuinely will not work.
 
+The SDL, raylib and RGFW backends keep the current window-to-screen scale (the smaller of the
+window/old-screen ratios, at least 1); SDL and raylib also re-center the window. A fullscreen
+window (on SDL and raylib also a borderless or maximized one) is left as it is, and the new screen
+is letterboxed into it.
+
 ## Capability macros
 
 `pntr_app_has_feature()` lets an application tell "this platform cannot do that" apart from "that
