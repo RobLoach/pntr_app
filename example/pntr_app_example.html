@@ -300,7 +300,7 @@
                 construct(target, args) {
                     const result = new target(...args);
                     audioContexList.push(result);
-                    if (result.state == "suspended") audioBtn.value = "🔈 RESUME";
+                    if (audioBtn && result.state == "suspended") audioBtn.value = "🔈 RESUME";
                     return result;
                 }
             });

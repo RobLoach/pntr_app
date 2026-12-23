@@ -151,7 +151,8 @@ comment listing what the platform does *not* support — see `include/pntr_app_c
 
 The rest are derived by `pntr_app_has_feature()` in `include/pntr_app.h`, so defining the hook is
 all that is needed: `PNTR_APP_FEATURE_SOUND` from `PNTR_APP_PLAY_SOUND`,
-`PNTR_APP_FEATURE_VOLUME` from `PNTR_APP_SET_VOLUME`, `PNTR_APP_FEATURE_CLIPBOARD` from
+`PNTR_APP_FEATURE_VOLUME` from `PNTR_APP_SET_VOLUME`, `PNTR_APP_FEATURE_AUDIO_STREAM` from
+`PNTR_APP_LOAD_AUDIO_STREAM`, `PNTR_APP_FEATURE_CLIPBOARD` from
 `PNTR_APP_CLIPBOARD` **and** `PNTR_APP_SET_CLIPBOARD` together, `PNTR_APP_FEATURE_TITLE` from
 `PNTR_APP_SET_TITLE`, `PNTR_APP_FEATURE_ICON` from `PNTR_APP_SET_ICON`, and
 `PNTR_APP_FEATURE_CURSOR` from `PNTR_APP_SHOW_MOUSE`.
@@ -179,6 +180,9 @@ falls back to the behaviour in the last column.
 | `PNTR_APP_SET_VOLUME` | `void (pntr_sound* sound, float volume)` | No-op |
 | `PNTR_APP_WAIT` | `void (pntr_app* app)` | The core's loop busy-waits until `_update_delta_time()` returns `true` |
 | `PNTR_APP_SOUND_PLAYING` | `bool (pntr_sound* sound)` | `pntr_sound_playing()` returns `false` |
+| `PNTR_APP_LOAD_AUDIO_STREAM` | `pntr_audio_stream* (int sampleRate, int channels)` | `pntr_load_audio_stream()` returns `NULL` |
+| `PNTR_APP_UPDATE_AUDIO_STREAM` | `bool (pntr_audio_stream* stream, const int16_t* samples, int frameCount)` | `pntr_update_audio_stream()` returns `false` |
+| `PNTR_APP_UNLOAD_AUDIO_STREAM` | `void (pntr_audio_stream* stream)` | No-op |
 | `PNTR_LOAD_FILE` | `unsigned char* (const char* fileName, unsigned int* bytesRead)` | pntr's own `stdio` implementation |
 | `PNTR_SAVE_FILE` | `bool (const char* fileName, const void* data, unsigned int bytesToWrite)` | pntr's own `stdio` implementation |
 
@@ -191,6 +195,15 @@ Notes on the ones with contracts beyond the signature:
   `pntr_load_sound_from_memory()` can also be handed a static buffer on those platforms.
   `pntr_sound` is an opaque `void`, so the backend returns a pointer to its own struct and casts
   it back in the other sound hooks.
+- The core validates audio stream arguments before calling the hooks: `sampleRate` is positive,
+  `channels` is 1 or 2, `samples` is not `NULL` and `frameCount` is positive.
+  `PNTR_APP_UPDATE_AUDIO_STREAM` should drop samples, and return `false`, rather than let the
+  queued audio grow past `PNTR_APP_AUDIO_STREAM_MAX_LATENCY`. It should also pass the seconds
+  queued to `pntr_app_audio_stream_ratio()` and play at that speed, so a producer that runs a
+  little faster or slower than the audio device neither builds up lag nor runs dry. SDL opens its
+  own logical playback device per stream, raylib feeds an `AudioStream` a whole sub-buffer at a
+  time, libretro resamples into its mix, and web schedules WebAudio buffers back to back.
+  libretro's audio callback may run on another thread, so its streams share atomics with it.
 - `PNTR_APP_SET_CLIPBOARD` is called *after* the core has copied the text into `app->clipboard`,
   and is handed `app->clipboard` rather than the caller's string.
 - `PNTR_APP_CLIPBOARD` must return newly allocated memory that the core takes ownership of (it
@@ -585,13 +598,17 @@ not.
 | `PNTR_APP_STOP_SOUND` | | yes | yes | | yes | yes | |
 | `PNTR_APP_SET_VOLUME` | | yes | yes | | yes | yes | |
 | `PNTR_APP_SOUND_PLAYING` | | yes | yes | | yes | yes | |
+| `PNTR_APP_LOAD_AUDIO_STREAM` | | yes | yes | | yes | yes | |
+| `PNTR_APP_UPDATE_AUDIO_STREAM` | | yes | yes | | yes | yes | |
+| `PNTR_APP_UNLOAD_AUDIO_STREAM` | | yes | yes | | yes | yes | |
 | `PNTR_LOAD_FILE` | | yes | yes | | | yes | SD only |
 | `PNTR_SAVE_FILE` | | yes | yes | | | yes | SD only |
 
 Known gaps, so a new backend knows what it is allowed to leave out:
 
 - **CLI, RGFW and ESP32 define no sound hooks at all.** Every sound call is a silent no-op there and
-  `pntr_load_sound()` returns `NULL`.
+  `pntr_load_sound()` returns `NULL`. The same goes for audio streams, where
+  `pntr_load_audio_stream()` returns `NULL`.
 - **Cheats and reset are libretro-only.** `PNTR_APP_EVENTTYPE_CHEAT`,
   `PNTR_APP_EVENTTYPE_CHEAT_RESET` and `PNTR_APP_EVENTTYPE_RESET` are pushed from
   `include/pntr_app_libretro.h` and nowhere else.
