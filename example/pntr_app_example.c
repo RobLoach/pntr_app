@@ -202,7 +202,7 @@ bool Init(pntr_app* app) {
     pntr_app_set_save_size(app, sizeof(SaveData));
 
     ResetGarden(app, appData);
-    pntr_app_log_ex(PNTR_APP_LOG_INFO, "Confetti Garden: %dx%d, random seed %llu",
+    pntr_app_log(PNTR_APP_LOG_INFO, "Confetti Garden: %dx%d, random seed %llu",
         pntr_app_width(app), pntr_app_height(app), (unsigned long long)pntr_app_random_seed(app));
 
     return true;
@@ -478,7 +478,7 @@ void Event(pntr_app* app, pntr_app_event* event) {
             else {
                 ShowToast(appData, "That's not an image");
             }
-            pntr_app_log_ex(PNTR_APP_LOG_INFO, "File dropped: %s", event->fileDropped);
+            pntr_app_log(PNTR_APP_LOG_INFO, "File dropped: %s", event->fileDropped);
         }
         break;
 

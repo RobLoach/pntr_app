@@ -1167,7 +1167,7 @@ PNTR_APP_API bool pntr_app_esp32_setup(void) {
         snprintf(message, sizeof(message),
             "pntr_app_esp32: a %dx%d screen needs %u bytes but the largest free block is %u. Use a smaller size.",
             pntr_app_esp32_app.width, pntr_app_esp32_app.height, (unsigned int)needed, (unsigned int)largest);
-        pntr_app_log(PNTR_APP_LOG_ERROR, message);
+        pntr_app_log(PNTR_APP_LOG_ERROR, "%s", message);
         return false;
     }
 

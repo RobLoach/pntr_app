@@ -165,6 +165,14 @@ bool Init(pntr_app* app) {
         ASSERT(pntr_app_key_pressed(app, PNTR_APP_KEY_A));
     }
 
+    // pntr_app_log(), with printf-style arguments, and pntr_app_log_ex(), which is the same.
+    {
+        pntr_app_log(PNTR_APP_LOG_DEBUG, "pntr_app_log: %d %s", 42, "formatted");
+        pntr_app_log_ex(PNTR_APP_LOG_DEBUG, "pntr_app_log_ex: %d", 7);
+        pntr_app_log(PNTR_APP_LOG_DEBUG, "pntr_app_log: no arguments");
+        pntr_app_log(PNTR_APP_LOG_DEBUG, NULL);
+    }
+
     // pntr_app_random_seed(), pntr_app_random_set_seed()
     {
         // Make sure resetting the random seed works.
