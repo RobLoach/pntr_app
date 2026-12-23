@@ -43,6 +43,7 @@ typedef struct AppData {
     // The hero, standing with its feet at (heroX, heroY).
     float heroX, heroY;
     float heroVelocityY;
+    float heroSpeed;            // How fast the hero walks, from the "Hero Speed" option.
     bool facingLeft;
     float squash;               // Landing squash, eases back to 0.
 
@@ -156,6 +157,20 @@ static void ResetGarden(pntr_app* app, AppData* appData) {
     UpdateTitle(app, appData);
 }
 
+/**
+ * Read the "Hero Speed" option.
+ */
+static void UpdateSpeed(pntr_app* app, AppData* appData) {
+    const char* speed = pntr_app_option(app, "pntr_app_example_speed");
+    appData->heroSpeed = 90.0f;
+    if (speed != NULL && speed[0] == 'f') {
+        appData->heroSpeed = 270.0f;
+    }
+    else if (speed != NULL && speed[0] == 's') {
+        appData->heroSpeed = 30.0f;
+    }
+}
+
 bool Init(pntr_app* app) {
     AppData* appData = pntr_load_memory(sizeof(AppData));
     if (appData == NULL) {
@@ -166,6 +181,7 @@ bool Init(pntr_app* app) {
 
     appData->font = pntr_load_font_default();
     appData->showHelp = true;
+    UpdateSpeed(app, appData);
 
     // The logo is both the window icon and the hero.
     pntr_image* logo = pntr_load_image("resources/logo.png");
@@ -236,7 +252,7 @@ bool Update(pntr_app* app, pntr_image* screen) {
     if (move != 0.0f) {
         appData->facingLeft = move < 0.0f;
     }
-    appData->heroX += move * 90.0f * dt;
+    appData->heroX += move * appData->heroSpeed * dt;
     appData->heroX = CLAMP(appData->heroX, (float)(HERO_SIZE / 2), (float)(screen->width - HERO_SIZE / 2));
 
     // Jump, and pop some confetti at the hero's feet.
@@ -509,6 +525,11 @@ void Event(pntr_app* app, pntr_app_event* event) {
         }
         break;
 
+        case PNTR_APP_EVENTTYPE_OPTIONS_CHANGED: {
+            UpdateSpeed(app, appData);
+        }
+        break;
+
         case PNTR_APP_EVENTTYPE_RESET: {
             ResetGarden(app, appData);
             ShowToast(appData, "Fresh garden");
@@ -532,6 +553,11 @@ void Event(pntr_app* app, pntr_app_event* event) {
     }
 }
 
+// Shown as core options in libretro. Elsewhere, pntr_app_option() reports the first value.
+static const pntr_app_option_definition options[] = {
+    { "pntr_app_example_speed", "Hero Speed", "normal|fast|slow" },
+};
+
 pntr_app Main(int argc, char* argv[]) {
     (void)argc;
     (void)argv;
@@ -543,6 +569,8 @@ pntr_app Main(int argc, char* argv[]) {
         .update = Update,
         .close = Close,
         .event = Event,
-        .fps = 60
+        .fps = 60,
+        .options = options,
+        .optionsCount = (int)(sizeof(options) / sizeof(options[0]))
     };
 }
