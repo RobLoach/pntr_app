@@ -8,6 +8,7 @@ Build [pntr](https://github.com/robloach/pntr) applications with the same code f
     - [raylib](https://www.raylib.com/)
     - [SDL 3](https://www.libsdl.org/)
     - [RGFW](https://github.com/ColleagueRiley/RGFW)
+    - [minifb](https://github.com/emoon/minifb)
     - Web with [Emscripten](https://emscripten.org/)
     - [libretro](https://www.libretro.com/) and RetroArch
     - Command Line Interfaces with [termbox2](https://github.com/termbox/termbox2)
@@ -62,6 +63,7 @@ When compiling, define one of the following to determine which platform you are 
 PNTR_APP_SDL
 PNTR_APP_RAYLIB
 PNTR_APP_RGFW
+PNTR_APP_MINIFB
 PNTR_APP_LIBRETRO
 PNTR_APP_CLI
 PNTR_APP_WEB
@@ -151,10 +153,12 @@ cmake --build build
 
 The RGFW example fetches RGFW automatically. On Linux, it needs the X11 and Xrandr development packages, like `libx11-dev` and `libxrandr-dev`.
 
+The minifb example fetches [minifb](https://github.com/emoon/minifb) automatically. On Linux, it needs the X11, OpenGL and xkbcommon development packages, like `libx11-dev`, `libgl1-mesa-dev` and `libxkbcommon-dev`.
+
 You can disable building some examples by using...
 
 ``` bash
-cmake -B build -DPNTR_APP_BUILD_EXAMPLE_SDL=false -DPNTR_APP_BUILD_EXAMPLE_RAYLIB=false -DPNTR_APP_BUILD_EXAMPLE_RGFW=false
+cmake -B build -DPNTR_APP_BUILD_EXAMPLE_SDL=false -DPNTR_APP_BUILD_EXAMPLE_RAYLIB=false -DPNTR_APP_BUILD_EXAMPLE_RGFW=false -DPNTR_APP_BUILD_EXAMPLE_MINIFB=false
 cmake --build build
 ```
 
