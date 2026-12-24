@@ -89,11 +89,7 @@
  * }
  *
  * bool Init(pntr_app* app) {
- *     pntr_tcl* tcl = pntr_app_tcl(app);
- *     if (tcl != NULL) {
- *         TCL_CreateCommand(tcl->tcl, "score", get_score, NULL, NULL);
- *     }
- *     return true;
+ *     return TCL_CreateCommand(pntr_app_tcl(app)->tcl, "score", get_score, NULL, NULL) == TCL_OK;
  * }
  * @endcode
  *
@@ -153,6 +149,17 @@ typedef struct pntr_app_tcl_platform {
     int exitCode; /** The exit code given to exit. */
     bool mouseHidden; /** The application hid the mouse cursor, with pntr_app_show_mouse(). */
 } pntr_app_tcl_platform;
+
+/**
+ * Gets the Tcl interpreter that drives the application, which only the TCL platform has.
+ *
+ * Use it in init() to add the application's own commands, with TCL_CreateCommand() on its tcl.
+ *
+ * @param app The application to act on.
+ *
+ * @return The pntr_tcl, or NULL when the application isn't running.
+ */
+PNTR_APP_API pntr_tcl* pntr_app_tcl(pntr_app* app);
 
 #endif  // PNTR_APP_TCL_H__
 
@@ -316,7 +323,7 @@ bool pntr_app_tcl_show_mouse(pntr_app* app, bool show) {
 }
 #endif
 
-PNTR_APP_API struct pntr_tcl* pntr_app_tcl(pntr_app* app) {
+PNTR_APP_API pntr_tcl* pntr_app_tcl(pntr_app* app) {
     if (app == NULL || app->platform == NULL) {
         return NULL;
     }

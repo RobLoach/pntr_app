@@ -786,20 +786,6 @@ typedef enum pntr_app_feature {
 PNTR_APP_API bool pntr_app_has_feature(pntr_app* app, pntr_app_feature feature);
 
 /**
- * Gets the Tcl interpreter that drives the application, on the TCL platform.
- *
- * Use it in init() to add the application's own commands, with TCL_CreateCommand() on its tcl.
- *
- * @param app The application to act on.
- *
- * @return The pntr_tcl, or NULL when not running on the TCL platform.
- *
- * @see PNTR_APP_TCL
- * @see pntr_app_tcl.h
- */
-PNTR_APP_API struct pntr_tcl* pntr_app_tcl(pntr_app* app);
-
-/**
  * Find the key with the given name, ignoring case.
  *
  * A single character is its own key, like "a", "5" or "/". Other keys have names like "space",
@@ -2043,14 +2029,6 @@ PNTR_APP_API size_t pntr_app_save_size(pntr_app* app) {
     }
     return app->saveSize;
 }
-
-#ifndef PNTR_APP_TCL
-PNTR_APP_API struct pntr_tcl* pntr_app_tcl(pntr_app* app) {
-    // Only the TCL platform has an interpreter.
-    (void)app;
-    return NULL;
-}
-#endif
 
 PNTR_APP_API bool pntr_app_has_feature(pntr_app* app, pntr_app_feature feature) {
     (void)app;
