@@ -115,9 +115,13 @@ assert {[sounds] == 1}
 assert {[hush] eq ""}
 assert {[sounds] == 0 && [soundsplayed] == 2}
 
+# Modifiers on their own are held for as long as any other key.
+key alt
+hold key ctrl+alt 3
+
 # Scripts
 source pntr_app_tcl_test_source.tcl
-assert {[frame 0] == 111}
+assert {[frame 0] == 117}
 puts [format "done after %d frames" [frame 0]]
 exit
 

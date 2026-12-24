@@ -25,6 +25,8 @@ static int wheel = 0;
 static int startCount = 0;
 static int heldFrames = 0;
 static int releasedCount = 0;
+static int altHeldFrames = 0;
+static int altReleasedCount = 0;
 static int gamepadHeldFrames = 0;
 static int dragFrames = 0;
 static float dragStartX = -1.0f, dragStartY = -1.0f, dragEndX = -1.0f, dragEndY = -1.0f;
@@ -86,6 +88,12 @@ static bool Update(pntr_app* app, pntr_image* screen) {
     }
     if (pntr_app_key_released(app, PNTR_APP_KEY_B)) {
         releasedCount++;
+    }
+    if (pntr_app_key_down(app, PNTR_APP_KEY_LEFT_ALT)) {
+        altHeldFrames++;
+    }
+    if (pntr_app_key_released(app, PNTR_APP_KEY_LEFT_ALT)) {
+        altReleasedCount++;
     }
     if (pntr_app_gamepad_button_down(app, 2, PNTR_APP_GAMEPAD_BUTTON_X)) {
         gamepadHeldFrames++;
@@ -242,8 +250,8 @@ static void Close(pntr_app* app) {
     }
 
     // frame 3, key a, key shift+down, type "Hi 2", click, gamepad, frame, frame, hold key,
-    // hold gamepad, drag, until, seconds 0.5 at 60 fps, seconds 1 at 30 fps, frame, record, sound, source
-    ASSERT(frames == 3 + 2 + 2 + 4 * 2 + 2 + 2 + 1 + 1 + 6 + 4 + 6 + 4 + 30 + 30 + 1 + 3 + 4 + 2);
+    // hold gamepad, drag, until, seconds 0.5 at 60 fps, seconds 1 at 30 fps, frame, record, sound, key alt, hold key ctrl+alt, source
+    ASSERT(frames == 3 + 2 + 2 + 4 * 2 + 2 + 2 + 1 + 1 + 6 + 4 + 6 + 4 + 30 + 30 + 1 + 3 + 4 + 2 + 4 + 2);
     ASSERT(strcmp(typed, "aHi 2bc") == 0); // key a, type Hi 2, keydown b, hold key c
     ASSERT(shiftDownCount == 1);
     ASSERT(shiftDownReleasedCount == 1); // Down is released while shift is still held, like a keyboard does.
@@ -252,6 +260,8 @@ static void Close(pntr_app* app) {
     ASSERT(startCount == 1);
     ASSERT(heldFrames == 1);
     ASSERT(releasedCount == 1);
+    ASSERT(altHeldFrames == 1 + 3); // key alt, hold key ctrl+alt
+    ASSERT(altReleasedCount == 2);
     ASSERT(gamepadHeldFrames == 3);
     ASSERT(dragFrames == 5);
     ASSERT(dragStartX == 0.0f && dragStartY == 0.0f);
