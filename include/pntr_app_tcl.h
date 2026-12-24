@@ -18,11 +18,11 @@
  *                                        limit, so one that never ends, like while 1 {}, fails.
  *
  * A script file stops at the first error, unless it's caught with catch. From stdin, each command
- * runs as soon as it's complete, so another program can drive the application: each replies with
- * exactly one line, which is its result, or "error: stdin:3: ..." without stopping. Backslashes
- * and newlines in a reply are escaped as \\ and \n, and puts goes to stderr, so every line on
- * stdout is a reply. Either way, the exit code is 1 if anything failed. The application's
- * commands are:
+ * runs as soon as it's complete, or when the input ends, so another program can drive the
+ * application: each replies with exactly one line, which is its result, or "error: stdin:3: ..."
+ * without stopping. Backslashes and newlines in a reply are escaped as \\ and \n, and puts goes to
+ * stderr, so every line on stdout is a reply. Either way, the exit code is 1 if anything failed.
+ * The application's commands are:
  *
  * Frames
  *     frame ?count?                      Run update() count times, 1 by default, and return how many frames have run.
@@ -1152,9 +1152,15 @@ static bool _pntr_app_tcl_run_stdin(TCL* tcl, pntr_app_tcl_platform* platform) {
     TCL_SetOutput(tcl, _pntr_app_tcl_puts_stderr, NULL);
     int lines = 0;
     int start = 1;
-    while (!platform->stopped && fgets(line, sizeof(line), stdin) != NULL) {
+    bool ended = false;
+    while (!platform->stopped && !ended) {
+        // A command that's unfinished when the input ends still runs, to fail with what it's missing.
+        ended = fgets(line, sizeof(line), stdin) == NULL;
+        if (ended && length == 0) {
+            break;
+        }
         lines++;
-        size_t lineLength = strlen(line);
+        size_t lineLength = ended ? 0 : strlen(line);
         if (length + lineLength + 1 > capacity) {
             capacity = (length + lineLength + 1) * 2;
             char* grown = (char*)realloc(command, capacity);
@@ -1164,9 +1170,10 @@ static bool _pntr_app_tcl_run_stdin(TCL* tcl, pntr_app_tcl_platform* platform) {
             }
             command = grown;
         }
-        memcpy(command + length, line, lineLength + 1);
+        memcpy(command + length, line, lineLength);
         length += lineLength;
-        if (!pntr_tcl_is_complete(command)) {
+        command[length] = '\0';
+        if (!ended && !pntr_tcl_is_complete(command)) {
             continue;
         }
 
