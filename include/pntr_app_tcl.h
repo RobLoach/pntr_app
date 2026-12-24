@@ -16,6 +16,8 @@
  *     --limit=COMMANDS                   The most commands the script, or each command from stdin,
  *                                        can run, 1000000 unless it says otherwise, or 0 for no
  *                                        limit, so one that never ends, like while 1 {}, fails.
+ *     -- ARG ...                         The arguments after -- are the script's $argv, with $argc of
+ *                                        them, and aren't given to the application.
  *
  * A script file stops at the first error, unless it's caught with catch. From stdin, each command
  * runs as soon as it's complete, or when the input ends, so another program can drive the
@@ -1204,8 +1206,17 @@ int main(int argc, char* argv[]) {
     const char* fileName = NULL;
     bool update = false;
     long limit = 1000000;
+    int scriptArgc = 0;
+    char** scriptArgv = argv + argc;
     for (int i = 1; i < argc; i++) {
-        if (strncmp(argv[i], "--script=", 9) == 0) {
+        if (strcmp(argv[i], "--") == 0) {
+            // The rest are the script's, so the application's arguments end here.
+            scriptArgc = argc - i - 1;
+            scriptArgv = argv + i + 1;
+            argv[i] = NULL;
+            argc = i;
+        }
+        else if (strncmp(argv[i], "--script=", 9) == 0) {
             fileName = argv[i] + 9;
         }
         else if (strcmp(argv[i], "--update") == 0) {
@@ -1229,6 +1240,18 @@ int main(int argc, char* argv[]) {
     pntr_tcl* tcl = pntr_app_tcl(&app);
     tcl->update = update;
     TCL_SetCommandLimit(tcl->tcl, (int)limit);
+
+    // argv0, argv and argc, like Tcl's tclsh.
+    char* args = TCL_MergeList(scriptArgc, (const char* const*)scriptArgv);
+    if (args == NULL) {
+        fprintf(stderr, "out of memory\n");
+        pntr_app_close(&app);
+        return 1;
+    }
+    TCL_SetVar(tcl->tcl, "argv0", (fileName != NULL) ? fileName : (argc > 0) ? argv[0] : "");
+    TCL_SetVar(tcl->tcl, "argv", args);
+    TCL_Free(args);
+    TCL_SetVarInt(tcl->tcl, "argc", scriptArgc);
 
     // The script is in a file, or comes from stdin, where each command runs once it's complete.
     pntr_app_tcl_platform* platform = (pntr_app_tcl_platform*)app.platform;

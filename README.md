@@ -185,6 +185,9 @@ printf 'frame 10\nkey space\nframe 5\nscreenshot out.png 2\n' | ./build/example/
 # A script from a file, where errors say which line they're on, like "test.tcl:5: ...".
 # Use --update to save new reference images.
 ./build/example/pntr_app_example_tcl --script=test.tcl
+
+# The arguments after -- are the script's $argv, so one script can cover many cases.
+./build/example/pntr_app_example_tcl --script=test.tcl -- 60 "two words"
 ```
 
 Along with Tcl, and pntr_tcl's drawing, image and assertion commands, the application gets commands for frames, the keyboard, the mouse, gamepads, file drops, save states, cheats and sounds. [pntr_app_tcl.h](include/pntr_app_tcl.h) describes each one. `rand()` and `srand()` in `expr` use the application's random numbers.

@@ -306,6 +306,12 @@ static void Close(pntr_app* app) {
 }
 
 pntr_app Main(int argc, char* argv[]) {
+    // The arguments after -- are only for the script.
+    ASSERT(argv[argc] == NULL);
+    for (int i = 0; i < argc; i++) {
+        ASSERT(strcmp(argv[i], "--") != 0 && strcmp(argv[i], "two words") != 0);
+    }
+
     const char* script = "pntr_app_tcl_test.tcl";
     size_t length = (argc > 1) ? strlen(argv[1]) : 0;
     checkResults = length >= strlen(script) && strcmp(argv[1] + length - strlen(script), script) == 0;

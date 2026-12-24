@@ -1,5 +1,8 @@
 # The script for pntr_app_tcl_test.c, which checks what it did.
 
+# No arguments, without --.
+assert {$argc == 0 && $argv eq ""}
+
 # Input
 frame 3
 key a

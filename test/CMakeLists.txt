@@ -76,6 +76,12 @@ set_tests_properties(pntr_app_tcl_test_error_message PROPERTIES PASS_REGULAR_EXP
     "pntr_app_tcl_test_error.tcl:3: invalid command name \"bogus\"\n$"
 )
 
+# The arguments after -- are the script's $argv, and the application doesn't get them.
+add_test(NAME pntr_app_tcl_test_args
+    COMMAND pntr_app_tcl_test --script=${scripts}/pntr_app_tcl_test_args.tcl -- "two words" --limit=0 --
+    WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+)
+
 # What the commands say when they fail.
 add_test(NAME pntr_app_tcl_test_errors
     COMMAND pntr_app_tcl_test --script=${scripts}/pntr_app_tcl_test_errors.tcl
