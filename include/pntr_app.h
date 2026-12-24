@@ -10,6 +10,7 @@
 *   CONFIGURATION:
 *       PNTR_APP_CLI
 *       PNTR_APP_ESP32
+*       PNTR_APP_TCL
 *       PNTR_APP_SDL
 *       PNTR_APP_LIBRETRO
 *       PNTR_APP_RAYLIB
@@ -993,6 +994,7 @@ PNTR_APP_API bool pntr_app_save_header_read(const void* data, size_t size, size_
 #define PNTR_APP_HEADER_ONLY
 #include "pntr_app_cli.h"
 #include "pntr_app_esp32.h"
+#include "pntr_app_tcl.h"
 #include "pntr_app_libretro.h"
 #include "pntr_app_raylib.h"
 #include "pntr_app_rgfw.h"
@@ -1071,6 +1073,7 @@ pntr_app PNTR_APP_MAIN(int argc, char* argv[]);
 
 #include "pntr_app_cli.h"
 #include "pntr_app_esp32.h"
+#include "pntr_app_tcl.h"
 #include "pntr_app_libretro.h"
 #include "pntr_app_raylib.h"
 #include "pntr_app_rgfw.h"
@@ -1083,6 +1086,12 @@ pntr_app PNTR_APP_MAIN(int argc, char* argv[]);
 
 #define PNTR_IMPLEMENTATION
 #include PNTR_APP_PNTR_H
+
+// The TCL platform's pntr_tcl.h, now that pntr's implementation is available to it.
+#if defined(PNTR_APP_TCL) && !defined(PNTR_APP_NO_TCL_IMPLEMENTATION)
+    #define PNTR_TCL_IMPLEMENTATION
+    #include PNTR_APP_PNTR_TCL_H
+#endif
 
 #ifndef PNTR_APP_LOG
     #include <stdio.h> // printf(), sprintf()

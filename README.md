@@ -66,6 +66,7 @@ PNTR_APP_LIBRETRO
 PNTR_APP_CLI
 PNTR_APP_WEB
 PNTR_APP_ESP32
+PNTR_APP_TCL
 ```
 
 ## API
@@ -156,6 +157,62 @@ You can disable building some examples by using...
 ``` bash
 cmake -B build -DPNTR_APP_BUILD_EXAMPLE_SDL=false -DPNTR_APP_BUILD_EXAMPLE_RAYLIB=false -DPNTR_APP_BUILD_EXAMPLE_RGFW=false
 cmake --build build
+```
+
+### TCL
+
+Define `PNTR_APP_TCL` to run without a window, driven by a [Tcl](https://www.tcl-lang.org/) script, from a file or stdin. It runs on [pntr_tcl](https://github.com/RobLoach/pntr_tcl), which needs to be on the include path, with the screen as its image, so scripts have variables, loops, procedures and `format`. Frames only advance when a command asks for them, so the same script always produces the same pixels. Use it to test with assertions and reference images, or to record screenshots and GIF frames for documentation.
+
+``` tcl
+# hello.tcl: cd example && ../build/example/pntr_app_example_tcl hello.tcl
+frame 30
+key h
+hold key right 40
+click 180 50
+key space
+frame 6
+screenshot hello.png 2
+```
+
+![hello.png](example/hello.png)
+
+``` bash
+# Commands from stdin, each running once it's complete, and replying with one line: its result,
+# or "error: stdin:3: ...", with newlines escaped as \n. puts goes to stderr, so another program
+# can drive the application this way, reading a line for each command.
+printf 'frame 10\nkey space\nframe 5\nscreenshot out.png 2\n' | ./build/example/pntr_app_example_tcl
+
+# A script from a file, where errors say which line they're on, like "test.tcl:5: ...".
+# Use --update to save new reference images.
+./build/example/pntr_app_example_tcl test.tcl
+
+# The arguments after the script are its $argv, so one script can cover many cases.
+./build/example/pntr_app_example_tcl test.tcl 60 "two words"
+```
+
+Along with Tcl, and pntr_tcl's drawing, image and assertion commands, the application gets commands for frames, the keyboard, the mouse, gamepads, file drops, save states, cheats and sounds. [pntr_app_tcl.h](include/pntr_app_tcl.h) describes each one. `rand()` and `srand()` in `expr` use the application's random numbers.
+
+Add the application's own commands with `pntr_app_tcl()`, which only the TCL platform has:
+
+``` c
+#ifdef PNTR_APP_TCL
+static TCL_Result get_score(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    return TCL_SetResultInt(tcl, score);
+}
+#endif
+
+bool Init(pntr_app* app) {
+    #ifdef PNTR_APP_TCL
+        TCL_CreateCommand(pntr_app_tcl(app)->tcl, "score", get_score, NULL, NULL); // assert {[score] > 10}
+    #endif
+    return true;
+}
+```
+
+[example/pntr_app_tcl.c](example/pntr_app_tcl.c) is an application without anything of its own, to run any script like Tcl's tclsh does:
+
+``` bash
+./build/example/pntr_app_tcl drawing.tcl
 ```
 
 ### ESP32
