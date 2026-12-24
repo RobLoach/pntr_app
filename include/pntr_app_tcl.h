@@ -71,7 +71,8 @@
  *     cheatreset                         Clear all cheats.
  *     clipboard ?text?                   Get or set the clipboard text.
  *     title                              Get the window title.
- *     seed seed                          Set the random seed.
+ *     seed seed                          Set the random seed. The application's random numbers are also what
+ *                                        expr's rand() gives, and srand() sets the same seed.
  *
  * Sound, which makes no noise, but plays like it, with sounds that aren't looping playing until the
  * end of the frame after they start.
@@ -323,6 +324,13 @@ PNTR_APP_API struct pntr_tcl* pntr_app_tcl(pntr_app* app) {
 static pntr_app* _pntr_app_tcl_app(TCL* tcl) {
     return (pntr_app*)pntr_tcl_get(tcl)->userData;
 }
+
+// expr's rand() and srand() use the application's random numbers. From 0 up to but not including 1,
+// which pntr_app_random_float() could round up to.
+#if !defined(MICROTCL_RAND) && !defined(MICROTCL_SRAND)
+    #define MICROTCL_RAND(tcl) ((float)pntr_app_random(_pntr_app_tcl_app(tcl), 0, 0x7FFFFF) / 8388608.0f)
+    #define MICROTCL_SRAND(tcl, seed) pntr_app_random_set_seed(_pntr_app_tcl_app(tcl), (uint64_t)(int64_t)(seed))
+#endif
 
 static pntr_app_tcl_platform* _pntr_app_tcl_platform(TCL* tcl) {
     return (pntr_app_tcl_platform*)_pntr_app_tcl_app(tcl)->platform;

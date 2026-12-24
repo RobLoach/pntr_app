@@ -267,9 +267,10 @@ static void Close(pntr_app* app) {
     ASSERT(loadedValue == savedValue);
     ASSERT(strcmp(pntr_app_clipboard(app), "hello world") == 0);
 
-    // The random numbers follow the seed.
+    // The random numbers follow the seed, and the script's rand() took the first one.
     prand_t expected;
     prand_init(&expected, 1234);
+    prand_int(&expected, 0, 0x7FFFFF);
     ASSERT(pntr_app_random(app, 0, 1000000) == prand_int(&expected, 0, 1000000));
 
     // Screenshots, at the new size.

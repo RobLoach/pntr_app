@@ -40,7 +40,18 @@ load pntr_app_tcl_test.sav
 # A save that can't be written fails, as does loading a file that isn't a save.
 assert {[catch {save missing/pntr_app_tcl_test.sav} message] && $message eq {couldn't save "missing/pntr_app_tcl_test.sav"}}
 assert {[catch {load pntr_app_tcl_test_exit.tcl} message] && $message eq {couldn't load "pntr_app_tcl_test_exit.tcl"}}
+
+# expr's random numbers are the application's, so seed and srand() both set them.
 seed 1234
+set first [expr {rand()}]
+assert {$first >= 0 && $first < 1 && $first != rand()}
+assert {srand(1234) == $first}
+assert {srand(-5) != $first}
+seed -5
+assert {rand() == srand(-5)}
+seed 1234
+# The next one is checked by pntr_app_tcl_test.c.
+assert {rand() == $first}
 
 # Key names ignore case.
 keydown ENTER

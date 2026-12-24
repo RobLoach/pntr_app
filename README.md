@@ -187,7 +187,7 @@ printf 'frame 10\nkey space\nframe 5\nscreenshot out.png 2\n' | ./build/example/
 ./build/example/pntr_app_example_tcl --script=test.tcl
 ```
 
-Along with Tcl, and pntr_tcl's drawing, image and assertion commands, the application gets commands for frames, the keyboard, the mouse, gamepads, file drops, save states, cheats and sounds. [pntr_app_tcl.h](include/pntr_app_tcl.h) describes each one.
+Along with Tcl, and pntr_tcl's drawing, image and assertion commands, the application gets commands for frames, the keyboard, the mouse, gamepads, file drops, save states, cheats and sounds. [pntr_app_tcl.h](include/pntr_app_tcl.h) describes each one. `rand()` and `srand()` in `expr` use the application's random numbers.
 
 Add the application's own commands with `pntr_app_tcl()`, which is NULL on other platforms:
 
