@@ -306,7 +306,7 @@ static void Close(pntr_app* app) {
 }
 
 pntr_app Main(int argc, char* argv[]) {
-    // The arguments after -- are only for the script.
+    // The script's arguments aren't given to the application.
     ASSERT(argv[argc] == NULL);
     for (int i = 0; i < argc; i++) {
         ASSERT(strcmp(argv[i], "--") != 0 && strcmp(argv[i], "two words") != 0);

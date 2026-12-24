@@ -1,4 +1,4 @@
-# hello.tcl: cd example && ../build/example/pntr_app_example_tcl --script=hello.tcl
+# hello.tcl: cd example && ../build/example/pntr_app_example_tcl hello.tcl
 frame 30
 key h
 hold key right 40

@@ -1,7 +1,7 @@
 /**
  * pntr_app_tcl: Runs the application without a window, driven by a Tcl script.
  *
- * The script comes from the file given with --script=FILE, or from stdin. It's Tcl, run by
+ * The script comes from a file, given like `my_app steps.tcl` or with --script=FILE, or from stdin. It's Tcl, run by
  * [pntr_tcl](https://github.com/RobLoach/pntr_tcl), with the screen as its image. So along with Tcl's
  * set, proc, foreach, format and the rest, it has pntr_tcl's commands to draw on, check and save
  * the screen, like `assert pixel`, `assert image` and `screenshot`. The application's own logs go
@@ -16,8 +16,10 @@
  *     --limit=COMMANDS                   The most commands the script, or each command from stdin,
  *                                        can run, 1000000 unless it says otherwise, or 0 for no
  *                                        limit, so one that never ends, like while 1 {}, fails.
- *     -- ARG ...                         The arguments after -- are the script's $argv, with $argc of
- *                                        them, and aren't given to the application.
+ *     FILE.tcl ARG ...                   Run the script in a file, like Tcl's tclsh. The arguments after
+ *                                        it are the script's $argv, with $argc of them, and aren't
+ *                                        given to the application, so the options above come first.
+ *     -- ARG ...                         The script's arguments, when using --script or stdin.
  *
  * A script file stops at the first error, unless it's caught with catch. From stdin, each command
  * runs as soon as it's complete, or when the input ends, so another program can drive the
@@ -1205,6 +1207,14 @@ static bool _pntr_app_tcl_run_stdin(TCL* tcl, pntr_app_tcl_platform* platform) {
 }
 
 /**
+ * Whether an argument is a script, like "steps.tcl".
+ */
+static bool _pntr_app_tcl_is_script(const char* argument) {
+    size_t length = strlen(argument);
+    return argument[0] != '-' && length > 4 && strcmp(argument + length - 4, ".tcl") == 0;
+}
+
+/**
  * The main entry point of the application, which runs the script.
  *
  * @see PNTR_APP_MAIN
@@ -1216,10 +1226,16 @@ int main(int argc, char* argv[]) {
     int scriptArgc = 0;
     char** scriptArgv = argv + argc;
     for (int i = 1; i < argc; i++) {
-        if (strcmp(argv[i], "--") == 0) {
+        bool script = fileName == NULL && _pntr_app_tcl_is_script(argv[i]);
+        if (script || strcmp(argv[i], "--") == 0) {
             // The rest are the script's, so the application's arguments end here.
-            scriptArgc = argc - i - 1;
-            scriptArgv = argv + i + 1;
+            int first = i + 1;
+            if (script) {
+                fileName = argv[i];
+                first += (first < argc && strcmp(argv[first], "--") == 0) ? 1 : 0;
+            }
+            scriptArgc = argc - first;
+            scriptArgv = argv + first;
             argv[i] = NULL;
             argc = i;
         }

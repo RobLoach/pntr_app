@@ -82,6 +82,12 @@ add_test(NAME pntr_app_tcl_test_args
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
 )
 
+# Without --script, a .tcl file is the script, and the arguments after it are the script's too.
+add_test(NAME pntr_app_tcl_test_script_args
+    COMMAND pntr_app_tcl_test ${scripts}/pntr_app_tcl_test_args.tcl "two words" --limit=0 --
+    WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+)
+
 # What the commands say when they fail.
 add_test(NAME pntr_app_tcl_test_errors
     COMMAND pntr_app_tcl_test --script=${scripts}/pntr_app_tcl_test_errors.tcl
@@ -144,6 +150,14 @@ if(UNIX)
         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
     )
     set_tests_properties(pntr_app_tcl_test_stdin_replies PROPERTIES PASS_REGULAR_EXPRESSION "^\na\\\\nb\\\\\\\\c\nerror: stdin:3: bad\\\\nthing\n$")
+endif()
+
+# The example that runs any script.
+if (TARGET pntr_app_tcl)
+    add_test(NAME pntr_app_tcl_example
+        COMMAND pntr_app_tcl ${scripts}/pntr_app_tcl_test_example.tcl gold
+        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+    )
 endif()
 
 # The README's example still draws the screenshot it shows, run beside a copy of the example's resources.

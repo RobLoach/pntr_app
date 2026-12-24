@@ -152,15 +152,19 @@ endif()
 if (PNTR_APP_BUILD_EXAMPLE_TCL AND NOT EMSCRIPTEN)
     find_package(pntr_tcl)
     add_executable(pntr_app_example_tcl pntr_app_example.c)
-    target_link_libraries(pntr_app_example_tcl PUBLIC pntr pntr_app pntr_tcl)
-    target_compile_definitions(pntr_app_example_tcl PUBLIC PNTR_APP_TCL)
-    set_property(TARGET pntr_app_example_tcl PROPERTY C_STANDARD 11)
-    # Strict Warnings and Errors
-    if(MSVC)
-        target_compile_options(pntr_app_example_tcl PRIVATE /W4 /WX)
-    else()
-        target_compile_options(pntr_app_example_tcl PRIVATE -Wall -Wextra -Wpedantic -Werror)
-    endif()
+    # Runs any script, like Tcl's tclsh.
+    add_executable(pntr_app_tcl pntr_app_tcl.c)
+    foreach(example pntr_app_example_tcl pntr_app_tcl)
+        target_link_libraries(${example} PUBLIC pntr pntr_app pntr_tcl)
+        target_compile_definitions(${example} PUBLIC PNTR_APP_TCL)
+        set_property(TARGET ${example} PROPERTY C_STANDARD 11)
+        # Strict Warnings and Errors
+        if(MSVC)
+            target_compile_options(${example} PRIVATE /W4 /WX)
+        else()
+            target_compile_options(${example} PRIVATE -Wall -Wextra -Wpedantic -Werror)
+        endif()
+    endforeach()
 endif()
 
 
