@@ -405,8 +405,8 @@ static bool _pntr_app_tcl_is_modifier(pntr_app_key key) {
  */
 typedef enum _pntr_app_tcl_keys {
     _PNTR_APP_TCL_KEYS_ALL,
-    _PNTR_APP_TCL_KEYS_MAIN, /** All but the modifiers, like down in "shift+down". */
-    _PNTR_APP_TCL_KEYS_MODIFIERS, /** Only the modifiers, like shift in "shift+down". */
+    _PNTR_APP_TCL_KEYS_MAIN, /** All but the modifiers, like down in "shift+down", or all of "shift". */
+    _PNTR_APP_TCL_KEYS_MODIFIERS, /** The modifiers of another key, like shift in "shift+down". */
 } _pntr_app_tcl_keys;
 
 /**
@@ -418,6 +418,7 @@ typedef enum _pntr_app_tcl_keys {
 static bool _pntr_app_tcl_push_keys(pntr_app* app, const char* combo, bool down, _pntr_app_tcl_keys which) {
     pntr_app_key keys[8];
     int count = 0;
+    bool onlyModifiers = true;
     const char* start = combo;
     while (start != NULL && *start != '\0') {
         // More keys than can be held at once fails, rather than leaving some out.
@@ -438,6 +439,7 @@ static bool _pntr_app_tcl_push_keys(pntr_app* app, const char* combo, bool down,
         if (keys[count] == PNTR_APP_KEY_INVALID) {
             return false;
         }
+        onlyModifiers = onlyModifiers && _pntr_app_tcl_is_modifier(keys[count]);
         count++;
         start = (plus != NULL) ? plus + 1 : NULL;
     }
@@ -448,7 +450,7 @@ static bool _pntr_app_tcl_push_keys(pntr_app* app, const char* combo, bool down,
     pntr_app_event event = _pntr_app_tcl_event_of(app, down ? PNTR_APP_EVENTTYPE_KEY_DOWN : PNTR_APP_EVENTTYPE_KEY_UP);
     for (int i = 0; i < count; i++) {
         event.key = keys[down ? i : count - 1 - i];
-        bool modifier = _pntr_app_tcl_is_modifier(event.key);
+        bool modifier = !onlyModifiers && _pntr_app_tcl_is_modifier(event.key);
         if ((which == _PNTR_APP_TCL_KEYS_MAIN && modifier) || (which == _PNTR_APP_TCL_KEYS_MODIFIERS && !modifier)) {
             continue;
         }
@@ -529,7 +531,8 @@ static TCL_Result _pntr_app_tcl_push_input(TCL* tcl, const char* device, const c
 
 /**
  * Releases an input after a frame. Modifiers like shift stay held through that frame, so the
- * application sees "down released while shift is held" for "shift+down", and are released after.
+ * application sees "down released while shift is held" for "shift+down", and are released after. On
+ * their own, they're released before it, like any other key.
  */
 static TCL_Result _pntr_app_tcl_release(TCL* tcl, const char* device, const char* name, int gamepad) {
     if (strcmp(device, "key") == 0) {
