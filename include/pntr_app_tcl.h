@@ -1100,6 +1100,8 @@ bool pntr_app_platform_init(pntr_app* app) {
         "    frame [expr {max(1, round($seconds * [fps]))}]\n"
         "}\n"
         "proc record {pattern frames} {\n"
+        "    if {![string is integer -strict $frames]} { error \"expected integer but got \\\"$frames\\\"\" }\n"
+        "    if {$frames < 0} { error \"frames can't be negative\" }\n"
         "    for {set i 0} {$i < $frames} {incr i} {\n"
         "        frame\n"
         "        screenshot [format $pattern $i]\n"

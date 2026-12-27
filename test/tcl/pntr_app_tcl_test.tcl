@@ -72,6 +72,8 @@ lassign [mouse] x y
 assert {$x == 20 && $y == 10}
 assert {[fps] == 30}
 record pntr_app_tcl_test_%02d.png 3
+assert {[catch {record bad_%d.png abc} message] && $message eq {expected integer but got "abc"}}
+assert {[catch {record bad_%d.png -1} message] && $message eq "frames can't be negative"}
 puts [ascii 16]
 
 # Drawing, on a larger screen
