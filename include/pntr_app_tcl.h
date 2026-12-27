@@ -676,6 +676,10 @@ static TCL_Result _pntr_app_tcl_exit(TCL* tcl, int argc, const char* argv[], voi
     if (TCL_CheckArgs(tcl, argc, 0, 1, "exit ?code?") != TCL_OK || (argc > 1 && pntr_tcl_get_int(tcl, argv[1], &code) != TCL_OK)) {
         return TCL_ERROR;
     }
+    // The system only keeps the lowest 8 bits, so 256 would be a success.
+    if (code < 0 || code > 255) {
+        return TCL_Error(tcl, "exit code must be from 0 to 255");
+    }
     _pntr_app_tcl_platform(tcl)->exitCode = code;
     return _pntr_app_tcl_stop(tcl);
 }
