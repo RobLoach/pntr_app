@@ -38,6 +38,7 @@ typedef struct pntr_app_sdl_platform {
     SDL_Texture* texture;
     uint64_t timerLastTime;
     uint64_t timerNextTime;
+    MIX_Mixer* mixer;
 } pntr_app_sdl_platform;
 
 void pntr_app_sdl_free(void* ptr);
@@ -665,6 +666,7 @@ bool pntr_app_platform_init(pntr_app* app) {
     if (platform == NULL) {
         return false;
     }
+    SDL_zerop(platform);
 
     // SDL_Init
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_GAMEPAD | SDL_INIT_AUDIO)) {
@@ -762,8 +764,6 @@ void pntr_app_platform_close(pntr_app* app) {
  *
  * @internal
  */
-static MIX_Mixer* pntr_app_sdl_mixer = NULL;
-
 typedef struct pntr_sound_sdl {
     MIX_Audio* audio;
     MIX_Track* track;
@@ -773,10 +773,15 @@ typedef struct pntr_sound_sdl {
 #ifndef PNTR_APP_LOAD_SOUND_FROM_MEMORY
 #define PNTR_APP_LOAD_SOUND_FROM_MEMORY pntr_app_sdl_load_sound_from_memory
 pntr_sound* pntr_app_sdl_load_sound_from_memory(pntr_app* app, pntr_app_sound_type type, unsigned char* data, unsigned int dataSize) {
-    (void)app;
     (void)type;
     if (data == NULL || dataSize <= 0) {
         return NULL;
+    }
+
+    pntr_app_sdl_platform* platform = (pntr_app_sdl_platform*)app->platform;
+    if (platform == NULL) {
+        pntr_unload_file(data);
+        return pntr_set_error(PNTR_ERROR_FAILED_TO_OPEN);
     }
 
     SDL_IOStream* io = SDL_IOFromMem(data, (size_t)dataSize);
@@ -791,7 +796,7 @@ pntr_sound* pntr_app_sdl_load_sound_from_memory(pntr_app* app, pntr_app_sound_ty
         return NULL;
     }
 
-    MIX_Audio* mixAudio = MIX_LoadAudio_IO(pntr_app_sdl_mixer, io, true, true);
+    MIX_Audio* mixAudio = MIX_LoadAudio_IO(platform->mixer, io, true, true);
     pntr_unload_file(data);
     if (mixAudio == NULL) {
         pntr_unload_memory(output);
@@ -799,7 +804,7 @@ pntr_sound* pntr_app_sdl_load_sound_from_memory(pntr_app* app, pntr_app_sound_ty
     }
 
     output->audio = mixAudio;
-    output->track = MIX_CreateTrack(pntr_app_sdl_mixer);
+    output->track = MIX_CreateTrack(platform->mixer);
     output->volume = 1.0f;
 
     return (pntr_sound*)output;
@@ -823,18 +828,19 @@ void pntr_app_sdl_unload_sound(pntr_sound* sound) {
 #ifndef PNTR_APP_INIT_AUDIO
 #define PNTR_APP_INIT_AUDIO pntr_app_sdl_init_audio
 void pntr_app_sdl_init_audio(pntr_app* app) {
-    (void)app;
     MIX_Init();
-    pntr_app_sdl_mixer = MIX_CreateMixerDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, NULL);
+    ((pntr_app_sdl_platform*)app->platform)->mixer = MIX_CreateMixerDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, NULL);
 }
 #endif
 
 #ifndef PNTR_APP_CLOSE_AUDIO
 #define PNTR_APP_CLOSE_AUDIO pntr_app_sdl_close_audio
 void pntr_app_sdl_close_audio(pntr_app* app) {
-    (void)app;
-    MIX_DestroyMixer(pntr_app_sdl_mixer);
-    pntr_app_sdl_mixer = NULL;
+    pntr_app_sdl_platform* platform = (pntr_app_sdl_platform*)app->platform;
+    if (platform != NULL) {
+        MIX_DestroyMixer(platform->mixer);
+        platform->mixer = NULL;
+    }
     MIX_Quit();
 }
 #endif
