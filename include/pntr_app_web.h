@@ -71,7 +71,7 @@ typedef struct pntr_app_platform_emscripten {
 // https://github.com/konsumer/emscripten_browser_sound/blob/main/browser_sound.h#L50-L64
 
 #define PNTR_APP_LOAD_SOUND_FROM_MEMORY pntr_app_web_load_sound_from_memory
-EM_JS(pntr_sound*, pntr_app_web_load_sound_from_memory, (pntr_app_sound_type type, unsigned char* dataPtr, unsigned int dataSize), {
+EM_JS(pntr_sound*, pntr_app_web_load_sound_from_memory, (pntr_app* app, pntr_app_sound_type type, unsigned char* dataPtr, unsigned int dataSize), {
     // Get the sound's mime type.
     let mimeType;
     switch (type) {

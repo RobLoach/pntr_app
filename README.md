@@ -127,8 +127,8 @@ bool pntr_app_letterbox(int screenWidth, int screenHeight, int surfaceWidth, int
 bool pntr_app_unproject_mouse(int screenWidth, int screenHeight, float destX, float destY, float destWidth, float destHeight, float* x, float* y);
 
 // Sounds
-pntr_sound* pntr_load_sound(const char* fileName);
-pntr_sound* pntr_load_sound_from_memory(pntr_app_sound_type type, unsigned char* data, unsigned int dataSize);
+pntr_sound* pntr_load_sound(pntr_app* app, const char* fileName);
+pntr_sound* pntr_load_sound_from_memory(pntr_app* app, pntr_app_sound_type type, unsigned char* data, unsigned int dataSize);
 void pntr_unload_sound(pntr_sound* sound);
 void pntr_play_sound(pntr_sound* sound, bool loop);
 void pntr_stop_sound(pntr_sound* sound);

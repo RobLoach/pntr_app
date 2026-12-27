@@ -219,7 +219,7 @@ static bool Init(pntr_app* app) {
     // The platform takes the data, which it doesn't need to play the sound.
     unsigned char* data = (unsigned char*)pntr_load_memory(4);
     ASSERT(data != NULL);
-    sound = pntr_load_sound_from_memory(PNTR_APP_SOUND_TYPE_WAV, data, 4);
+    sound = pntr_load_sound_from_memory(app, PNTR_APP_SOUND_TYPE_WAV, data, 4);
     ASSERT(sound != NULL);
     ASSERT(pntr_app_has_feature(app, PNTR_APP_FEATURE_SOUND));
     ASSERT(pntr_app_has_feature(app, PNTR_APP_FEATURE_CLIPBOARD));

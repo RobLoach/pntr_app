@@ -772,7 +772,8 @@ typedef struct pntr_sound_sdl {
 
 #ifndef PNTR_APP_LOAD_SOUND_FROM_MEMORY
 #define PNTR_APP_LOAD_SOUND_FROM_MEMORY pntr_app_sdl_load_sound_from_memory
-pntr_sound* pntr_app_sdl_load_sound_from_memory(pntr_app_sound_type type, unsigned char* data, unsigned int dataSize) {
+pntr_sound* pntr_app_sdl_load_sound_from_memory(pntr_app* app, pntr_app_sound_type type, unsigned char* data, unsigned int dataSize) {
+    (void)app;
     (void)type;
     if (data == NULL || dataSize <= 0) {
         return NULL;

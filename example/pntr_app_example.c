@@ -186,8 +186,8 @@ bool Init(pntr_app* app) {
     }
 
     // Sounds. On platforms without sound these come back NULL, and playing them does nothing.
-    appData->pop = pntr_load_sound("resources/sound.wav");
-    appData->music = pntr_load_sound("resources/music.ogg");
+    appData->pop = pntr_load_sound(app, "resources/sound.wav");
+    appData->music = pntr_load_sound(app, "resources/music.ogg");
     pntr_set_volume(appData->music, 0.5f);
     pntr_play_sound(appData->music, true);
     appData->musicOn = appData->music != NULL;

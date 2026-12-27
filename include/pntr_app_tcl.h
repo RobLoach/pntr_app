@@ -150,6 +150,8 @@ typedef struct pntr_app_tcl_platform {
     bool stopped; /** The application closed, or the script called exit. */
     int exitCode; /** The exit code given to exit. */
     bool mouseHidden; /** The application hid the mouse cursor, with pntr_app_show_mouse(). */
+    struct pntr_app_tcl_sound* sounds; /** The loaded sounds. */
+    int soundsPlayed; /** How many times a sound has started playing. */
 } pntr_app_tcl_platform;
 
 /**
@@ -221,26 +223,25 @@ bool pntr_app_platform_set_size(pntr_app* app, int width, int height) {
  */
 typedef struct pntr_app_tcl_sound {
     struct pntr_app_tcl_sound* next; /** The next loaded sound. */
+    pntr_app_tcl_platform* platform; /** The platform it's loaded on, or NULL once that's closed. */
     bool playing; /** Whether it's playing. */
     bool loop; /** Whether it plays until it's stopped. */
     int frames; /** The frames left for a sound that isn't looping, as there's no audio to run out. */
     float volume; /** The volume, from 0 to 1. */
 } pntr_app_tcl_sound;
 
-/** The loaded sounds, which can be loaded before the platform is. */
-static pntr_app_tcl_sound* _pntr_app_tcl_loaded_sounds = NULL;
-
-/** How many times a sound has started playing. */
-static int _pntr_app_tcl_sounds_played = 0;
-
 #ifndef PNTR_APP_LOAD_SOUND_FROM_MEMORY
 #define PNTR_APP_LOAD_SOUND_FROM_MEMORY pntr_app_tcl_load_sound_from_memory
-pntr_sound* pntr_app_tcl_load_sound_from_memory(pntr_app_sound_type type, unsigned char* data, unsigned int dataSize) {
+pntr_sound* pntr_app_tcl_load_sound_from_memory(pntr_app* app, pntr_app_sound_type type, unsigned char* data, unsigned int dataSize) {
     (void)dataSize;
     // The sound owns the data from here, which isn't needed to play it.
     pntr_unload_file(data);
     if (type != PNTR_APP_SOUND_TYPE_WAV && type != PNTR_APP_SOUND_TYPE_OGG) {
         return pntr_set_error(PNTR_ERROR_NOT_SUPPORTED);
+    }
+    pntr_app_tcl_platform* platform = (pntr_app_tcl_platform*)app->platform;
+    if (platform == NULL) {
+        return pntr_set_error(PNTR_ERROR_FAILED_TO_OPEN);
     }
     pntr_app_tcl_sound* sound = (pntr_app_tcl_sound*)pntr_load_memory(sizeof(pntr_app_tcl_sound));
     if (sound == NULL) {
@@ -248,8 +249,9 @@ pntr_sound* pntr_app_tcl_load_sound_from_memory(pntr_app_sound_type type, unsign
     }
     memset(sound, 0, sizeof(pntr_app_tcl_sound));
     sound->volume = 1.0f;
-    sound->next = _pntr_app_tcl_loaded_sounds;
-    _pntr_app_tcl_loaded_sounds = sound;
+    sound->platform = platform;
+    sound->next = platform->sounds;
+    platform->sounds = sound;
     return sound;
 }
 #endif
@@ -257,13 +259,15 @@ pntr_sound* pntr_app_tcl_load_sound_from_memory(pntr_app_sound_type type, unsign
 #ifndef PNTR_APP_UNLOAD_SOUND
 #define PNTR_APP_UNLOAD_SOUND pntr_app_tcl_unload_sound
 void pntr_app_tcl_unload_sound(pntr_sound* sound) {
-    for (pntr_app_tcl_sound** link = &_pntr_app_tcl_loaded_sounds; *link != NULL; link = &(*link)->next) {
-        if (*link == (pntr_app_tcl_sound*)sound) {
-            *link = (*link)->next;
-            pntr_unload_memory(sound);
-            return;
+    pntr_app_tcl_sound* audio = (pntr_app_tcl_sound*)sound;
+    if (audio->platform != NULL) {
+        pntr_app_tcl_sound** link = &audio->platform->sounds;
+        while (*link != audio) {
+            link = &(*link)->next;
         }
+        *link = audio->next;
     }
+    pntr_unload_memory(audio);
 }
 #endif
 
@@ -275,7 +279,9 @@ void pntr_app_tcl_play_sound(pntr_sound* sound, bool loop) {
     audio->loop = loop;
     // Played during a frame, a sound is still playing in the frame after it.
     audio->frames = 2;
-    _pntr_app_tcl_sounds_played++;
+    if (audio->platform != NULL) {
+        audio->platform->soundsPlayed++;
+    }
 }
 #endif
 
@@ -303,8 +309,8 @@ void pntr_app_tcl_set_volume(pntr_sound* sound, float volume) {
 /**
  * Ends a frame for the sounds, finishing the ones that aren't looping once their frames are up.
  */
-static void _pntr_app_tcl_sounds_frame(void) {
-    for (pntr_app_tcl_sound* sound = _pntr_app_tcl_loaded_sounds; sound != NULL; sound = sound->next) {
+static void _pntr_app_tcl_sounds_frame(pntr_app_tcl_platform* platform) {
+    for (pntr_app_tcl_sound* sound = platform->sounds; sound != NULL; sound = sound->next) {
         if (sound->playing && !sound->loop && --sound->frames <= 0) {
             sound->playing = false;
         }
@@ -380,7 +386,7 @@ static TCL_Result _pntr_app_tcl_frames(TCL* tcl, int count) {
         }
         pntr_app_platform_render(app);
         pntr_app_pre_events(app);
-        _pntr_app_tcl_sounds_frame();
+        _pntr_app_tcl_sounds_frame(platform);
         platform->frame++;
     }
     return platform->stopped ? _pntr_app_tcl_stop(tcl) : TCL_OK;
@@ -1005,10 +1011,10 @@ static TCL_Result _pntr_app_tcl_sounds(TCL* tcl, int argc, const char* argv[], v
         return TCL_ERROR;
     }
     if (strcmp(argv[0], "soundsplayed") == 0) {
-        return TCL_SetResultInt(tcl, _pntr_app_tcl_sounds_played);
+        return TCL_SetResultInt(tcl, _pntr_app_tcl_platform(tcl)->soundsPlayed);
     }
     int playing = 0;
-    for (pntr_app_tcl_sound* sound = _pntr_app_tcl_loaded_sounds; sound != NULL; sound = sound->next) {
+    for (pntr_app_tcl_sound* sound = _pntr_app_tcl_platform(tcl)->sounds; sound != NULL; sound = sound->next) {
         playing += sound->playing ? 1 : 0;
     }
     return TCL_SetResultInt(tcl, playing);
@@ -1115,6 +1121,10 @@ void pntr_app_platform_close(pntr_app* app) {
         return;
     }
     pntr_app_tcl_platform* platform = (pntr_app_tcl_platform*)app->platform;
+    // Sounds that are still loaded can be unloaded after the platform.
+    for (pntr_app_tcl_sound* sound = platform->sounds; sound != NULL; sound = sound->next) {
+        sound->platform = NULL;
+    }
     pntr_unload_tcl(platform->tcl);
     pntr_unload_memory(platform);
     app->platform = NULL;

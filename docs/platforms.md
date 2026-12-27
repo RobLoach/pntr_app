@@ -177,7 +177,7 @@ falls back to the behaviour in the last column.
 | `PNTR_APP_SET_ICON` | `void (pntr_app* app, pntr_image* icon)` | No-op |
 | `PNTR_APP_INIT_AUDIO` | `void (pntr_app* app)` | No audio system is started |
 | `PNTR_APP_CLOSE_AUDIO` | `void (pntr_app* app)` | Nothing is torn down |
-| `PNTR_APP_LOAD_SOUND_FROM_MEMORY` | `pntr_sound* (pntr_app_sound_type type, unsigned char* data, unsigned int dataSize)` | `pntr_load_sound_from_memory()` returns `NULL`, so `pntr_load_sound()` fails too |
+| `PNTR_APP_LOAD_SOUND_FROM_MEMORY` | `pntr_sound* (pntr_app* app, pntr_app_sound_type type, unsigned char* data, unsigned int dataSize)` | `pntr_load_sound_from_memory()` returns `NULL`, so `pntr_load_sound()` fails too |
 | `PNTR_APP_UNLOAD_SOUND` | `void (pntr_sound* sound)` | No-op |
 | `PNTR_APP_PLAY_SOUND` | `void (pntr_sound* sound, bool loop)` | No-op |
 | `PNTR_APP_STOP_SOUND` | `void (pntr_sound* sound)` | No-op |
