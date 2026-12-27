@@ -15,6 +15,7 @@ Build [pntr](https://github.com/robloach/pntr) applications with the same code f
 - Software rendering with [pntr](https://github.com/robloach/pntr)
 - Audio (*.wav* or *.ogg*)
 - Input with Mouse, Keyboard, or Gamepads
+- Record the screen to an animated *.gif*
 
 ## Example
 
@@ -69,6 +70,13 @@ PNTR_APP_ESP32
 PNTR_APP_TCL
 ```
 
+There are a few options to define as well...
+
+| Define | Description |
+| --- | --- |
+| `PNTR_APP_GIF_FPS` | The frames per second that `pntr_app_start_recording()` records at. Defaults to `30`, and GIFs top out at `50`. |
+| `PNTR_APP_DISABLE_GIF` | Leaves out recording, along with the GIF encoder. This is set for you on ESP32. |
+
 ## API
 
 For rendering, see the [pntr API](https://github.com/RobLoach/pntr).
@@ -91,6 +99,9 @@ const char* pntr_app_clipboard(pntr_app* app);
 void pntr_app_set_save_size(pntr_app* app, size_t size);
 size_t pntr_app_save_size(pntr_app* app);
 bool pntr_app_has_feature(pntr_app* app, pntr_app_feature feature);
+bool pntr_app_start_recording(pntr_app* app, const char* fileName);
+bool pntr_app_stop_recording(pntr_app* app);
+bool pntr_app_recording(pntr_app* app);
 
 // Input
 bool pntr_app_key_pressed(pntr_app* app, pntr_app_key key);

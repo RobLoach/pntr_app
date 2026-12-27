@@ -787,6 +787,7 @@ void retro_run(void) {
             return;
         }
     }
+    pntr_app_record_frame(pntr_app_libretro);
 
     // Render the application.
     pntr_app_platform_render(pntr_app_libretro);

@@ -278,6 +278,7 @@ SDL_AppResult SDL_AppIterate(void *appstate) {
                 return SDL_APP_SUCCESS;
             }
         }
+        pntr_app_record_frame(app);
 
         // Roll the input state over for the next frame. SDL_AppEvent() delivers events before
         // SDL_AppIterate(), so this has to happen after update() has had a chance to see them,

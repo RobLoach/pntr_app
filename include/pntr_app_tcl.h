@@ -392,6 +392,7 @@ static void _pntr_app_tcl_frames(TCL* tcl, int count) {
                 platform->closed = true;
             }
         }
+        pntr_app_record_frame(app);
         pntr_app_platform_render(app);
         pntr_app_pre_events(app);
         _pntr_app_tcl_sounds_frame(platform);

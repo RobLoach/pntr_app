@@ -1197,6 +1197,7 @@ PNTR_APP_API bool pntr_app_esp32_loop(void) {
         if (app->update != NULL && !app->update(app, app->screen)) {
             return false;
         }
+        pntr_app_record_frame(app);
 
         // Render on the frame tick rather than alongside update(), so that an application that
         // only draws in init() and leaves update() unset still shows up on the panel.

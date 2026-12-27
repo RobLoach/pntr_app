@@ -12,6 +12,7 @@ typedef struct AppData {
 
 #include <stdio.h> // sprintf, fprintf
 #include <stdlib.h> // exit
+#include <string.h> // memcmp
 
 /**
  * Check a condition, reporting which one failed and where.
@@ -26,6 +27,88 @@ typedef struct AppData {
             exit(1);                                                                        \
         }                                                                                   \
     } while (0)
+
+/**
+ * Walk a GIF file, to count its frames and add up how long they last.
+ *
+ * @param data The GIF file.
+ * @param size The size of the file.
+ * @param width Set to the width of the GIF.
+ * @param height Set to the height of the GIF.
+ * @param frames Set to how many frames the GIF has.
+ * @param hundredths Set to the delays of the frames added together, in hundredths of a second.
+ * @param shortest Set to the shortest delay of any frame, in hundredths of a second.
+ * @param color Set to the first color in the palette of the first frame, after the transparent one it starts with.
+ *
+ * @return True when the file is a GIF that's complete, right up to its trailer.
+ */
+static bool ParseGif(const unsigned char* data, unsigned int size, int* width, int* height, int* frames, int* hundredths, int* shortest, pntr_color* color) {
+    if (data == NULL || size < 13 || memcmp(data, "GIF89a", 6) != 0) {
+        return false;
+    }
+
+    *width = data[6] | (data[7] << 8);
+    *height = data[8] | (data[9] << 8);
+    *frames = 0;
+    *hundredths = 0;
+    *shortest = 65536;
+
+    // The header, then the global palette, if there is one.
+    unsigned int i = 13;
+    if (data[10] & 0x80) {
+        i += 3u << ((data[10] & 7) + 1);
+    }
+
+    while (i < size) {
+        unsigned char block = data[i++];
+        if (block == 0x3B) {
+            // The trailer, which has to be the last byte.
+            return i == size;
+        }
+
+        if (block == 0x21) {
+            // An extension, where the graphic control one has the delay of the next frame.
+            if (i + 4 >= size) {
+                return false;
+            }
+            if (data[i] == 0xF9) {
+                int delay = data[i + 3] | (data[i + 4] << 8);
+                *hundredths += delay;
+                if (delay < *shortest) {
+                    *shortest = delay;
+                }
+            }
+            i++;
+        }
+        else if (block == 0x2C) {
+            // A frame: where it goes, then its own palette, then the smallest code size.
+            if (i + 9 >= size) {
+                return false;
+            }
+            unsigned char flags = data[i + 8];
+            i += 9;
+            if (flags & 0x80) {
+                if (*frames == 0 && i + 6 <= size) {
+                    *color = pntr_new_color(data[i + 3], data[i + 4], data[i + 5], 255);
+                }
+                i += 3u << ((flags & 7) + 1);
+            }
+            i++;
+            (*frames)++;
+        }
+        else {
+            return false;
+        }
+
+        // The blocks of data, which end with an empty one.
+        while (i < size && data[i] != 0) {
+            i += data[i] + 1u;
+        }
+        i++;
+    }
+
+    return false;
+}
 
 // State recorded by Event() for the pntr_app_manual_save_load_data() round trip.
 static int saveCount = 0;
@@ -957,6 +1040,108 @@ bool Init(pntr_app* app) {
         app->fpsTimer = 0.0f;
         app->fpsFrameCount = 0;
         app->actualFPS = 0;
+    }
+
+    // pntr_app_start_recording(), pntr_app_stop_recording(), pntr_app_recording()
+    {
+        const char* fileName = "pntr_app_test.gif";
+        unsigned int size = 0;
+        unsigned char* data;
+        int width, height, frames, hundredths, shortest;
+        pntr_color color = PNTR_BLANK;
+
+        ASSERT(pntr_app_has_feature(app, PNTR_APP_FEATURE_RECORDING));
+
+        // There's nothing to stop until a recording starts, and only a .gif can be recorded.
+        ASSERT(!pntr_app_recording(app));
+        ASSERT(!pntr_app_recording(NULL));
+        ASSERT(!pntr_app_stop_recording(app));
+        ASSERT(!pntr_app_stop_recording(NULL));
+        ASSERT(!pntr_app_start_recording(NULL, fileName));
+        ASSERT(!pntr_app_start_recording(app, NULL));
+        ASSERT(!pntr_app_start_recording(app, "pntr_app_test.png"));
+        ASSERT(!pntr_app_start_recording(app, "gif"));
+        ASSERT(!pntr_app_recording(app));
+        pntr_app_record_frame(app);
+        pntr_app_record_frame(NULL);
+
+        // One recording at a time.
+        ASSERT(pntr_app_start_recording(app, fileName));
+        ASSERT(pntr_app_recording(app));
+        ASSERT(!pntr_app_start_recording(app, "pntr_app_test_second.gif"));
+
+        // A second at 60 frames per second is recorded at PNTR_APP_GIF_FPS, so every other frame.
+        app->deltaTime = 1.0f / 60.0f;
+        for (int i = 0; i < 60; i++) {
+            pntr_clear_background(app->screen, PNTR_RED);
+            pntr_draw_rectangle_fill(app->screen, i, 4, 8, 8, PNTR_WHITE);
+            pntr_app_record_frame(app);
+        }
+        ASSERT(pntr_app_stop_recording(app));
+        ASSERT(!pntr_app_recording(app));
+        ASSERT(!pntr_app_stop_recording(app));
+
+        // The delays are whole hundredths of a second, which still add up to the second.
+        data = pntr_load_file(fileName, &size);
+        ASSERT(ParseGif(data, size, &width, &height, &frames, &hundredths, &shortest, &color));
+        ASSERT(width == 80);
+        ASSERT(height == 24);
+        ASSERT(frames == PNTR_APP_GIF_FPS);
+        ASSERT(hundredths >= 99 && hundredths <= 101);
+        ASSERT(shortest >= 2);
+        pntr_unload_file(data);
+
+        // The screen was red where the first frame starts, rather than blue.
+        ASSERT(color.rgba.r > 200);
+        ASSERT(color.rgba.b < 100);
+
+        // The recording keeps time however fast the application runs, without taking every frame.
+        ASSERT(pntr_app_start_recording(app, "PNTR_APP_TEST.GIF"));
+        app->deltaTime = 1.0f / 144.0f;
+        for (int i = 0; i < 144; i++) {
+            pntr_draw_point(app->screen, i % 80, i % 24, PNTR_BLUE);
+            pntr_app_record_frame(app);
+        }
+
+        // A stall isn't made up for with extra frames, and the frame after it has its delay.
+        app->deltaTime = 2.0f;
+        pntr_app_record_frame(app);
+        app->deltaTime = 1.0f / 144.0f;
+        pntr_app_record_frame(app);
+        ASSERT(pntr_app_stop_recording(app));
+        data = pntr_load_file("PNTR_APP_TEST.GIF", &size);
+        ASSERT(ParseGif(data, size, &width, &height, &frames, &hundredths, &shortest, &color));
+        ASSERT(frames >= PNTR_APP_GIF_FPS && frames <= PNTR_APP_GIF_FPS + 2);
+        ASSERT(hundredths >= 302 && hundredths <= 305);
+        ASSERT(shortest >= 2);
+        pntr_unload_file(data);
+        ASSERT(remove("PNTR_APP_TEST.GIF") == 0);
+
+        // Stopping before any update() saves the screen as it is.
+        ASSERT(pntr_app_start_recording(app, fileName));
+        ASSERT(pntr_app_stop_recording(app));
+        data = pntr_load_file(fileName, &size);
+        ASSERT(ParseGif(data, size, &width, &height, &frames, &hundredths, &shortest, &color));
+        ASSERT(frames == 1);
+        pntr_unload_file(data);
+
+        // A recording has one size, so resizing saves it.
+        ASSERT(pntr_app_start_recording(app, fileName));
+        pntr_app_record_frame(app);
+        pntr_app_record_frame(app);
+        ASSERT(pntr_app_set_size(app, 50, 10));
+        ASSERT(!pntr_app_recording(app));
+        data = pntr_load_file(fileName, &size);
+        ASSERT(ParseGif(data, size, &width, &height, &frames, &hundredths, &shortest, &color));
+        ASSERT(width == 80);
+        ASSERT(height == 24);
+        ASSERT(frames == 1);
+        pntr_unload_file(data);
+        ASSERT(pntr_app_set_size(app, 80, 24));
+        ASSERT(remove(fileName) == 0);
+
+        // Put the delta time back the way it was found.
+        app->deltaTime = 0.0f;
     }
 
     // Set up the application data.

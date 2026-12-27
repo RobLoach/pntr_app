@@ -9,7 +9,7 @@
  * Shows off: keyboard, mouse/touch (buttons, wheel and delta), gamepads, sound and music,
  * volume, the random number generator, delta time and FPS, window title and icon,
  * the clipboard, drag and dropped files, command line file arguments, pntr_app_letterbox(),
- * save/load state, and the reset and cheat events.
+ * save/load state, the reset and cheat events, and recording the screen to a GIF.
  */
 #define PNTR_APP_IMPLEMENTATION
 #define PNTR_ENABLE_DEFAULT_FONT
@@ -298,6 +298,18 @@ bool Update(pntr_app* app, pntr_image* screen) {
         ShowToast(appData, (clipboard != NULL && clipboard[0] != '\0') ? clipboard : "Clipboard is empty");
     }
 
+    // Ctrl+F12 records the screen to a GIF, and saves it when pressed again. There's no toast
+    // for starting, as it would end up in the recording.
+    if (pntr_app_key_pressed(app, PNTR_APP_KEY_F12) &&
+        (pntr_app_key_down(app, PNTR_APP_KEY_LEFT_CONTROL) || pntr_app_key_down(app, PNTR_APP_KEY_RIGHT_CONTROL))) {
+        if (pntr_app_recording(app)) {
+            ShowToast(appData, pntr_app_stop_recording(app) ? "Saved pntr_app_example.gif" : "Couldn't save the recording");
+        }
+        else if (pntr_app_start_recording(app, "pntr_app_example.gif")) {
+            pntr_app_log(PNTR_APP_LOG_INFO, "Recording to pntr_app_example.gif");
+        }
+    }
+
     // Particles: gravity, bounce on the ground, and fade out.
     int alive = 0;
     for (int i = 0; i < MAX_PARTICLES; i++) {
@@ -400,6 +412,9 @@ bool Update(pntr_app* app, pntr_image* screen) {
             #else
                 lines[count++] = "F5/F9 save/load";
             #endif
+        }
+        if (keyboard && pntr_app_has_feature(app, PNTR_APP_FEATURE_RECORDING)) {
+            lines[count++] = "Ctrl+F12: record";
         }
         if (keyboard) {
             lines[count++] = "H: hide help";
