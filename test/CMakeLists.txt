@@ -88,6 +88,17 @@ add_test(NAME pntr_app_tcl_test_script_args
     WORKING_DIRECTORY ${scripts}
 )
 
+# The files a script saves and loads are beside it, wherever it's run from.
+file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/paths/paths.tcl "screenshot paths.png\nsave paths.sav\nload paths.sav\n")
+add_test(NAME pntr_app_tcl_test_paths
+    COMMAND ${CMAKE_COMMAND} -E chdir ${CMAKE_CURRENT_BINARY_DIR} $<TARGET_FILE:pntr_app_tcl_test> paths/paths.tcl
+)
+add_test(NAME pntr_app_tcl_test_paths_saved
+    COMMAND ${CMAKE_COMMAND} -E md5sum paths.png paths.sav
+    WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/paths
+)
+set_tests_properties(pntr_app_tcl_test_paths_saved PROPERTIES DEPENDS pntr_app_tcl_test_paths)
+
 # What the commands say when they fail.
 add_test(NAME pntr_app_tcl_test_errors
     COMMAND pntr_app_tcl_test --script=${scripts}/pntr_app_tcl_test_errors.tcl
