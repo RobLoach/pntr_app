@@ -41,7 +41,14 @@
  *                                        succeeds without returning false, so {expr {[frame 0] > 40}} works too.
  *     size ?width height ?color??        Get the screen size, or resize it, keeping its pixels at the top left.
  *     record pattern frames              Run the frames, saving each to a file named with format, like frame%03d.png.
+ *                                        A name ending in .gif saves them as one animated GIF instead.
+ *     recordstart file                   Start recording the frames to an animated GIF, to record across
+ *                                        other commands, like key and drag.
+ *     recordstop                         Stop recording, and save the GIF.
  *     exit ?code?                        Stop the script, successfully unless the code says otherwise.
+ *
+ * A GIF plays at the speed it was recorded, with PNTR_APP_GIF_FPS frames a second, 30 unless
+ * the application says otherwise. So it has every frame at fps 30, and every other one at 60.
  *
  * Keyboard
  *     key key                            Tap a key, like enter, a, or shift+down, ignoring case. Takes two frames.
@@ -392,6 +399,7 @@ static void _pntr_app_tcl_frames(TCL* tcl, int count) {
                 platform->closed = true;
             }
         }
+        pntr_app_record_frame(app);
         pntr_app_platform_render(app);
         pntr_app_pre_events(app);
         _pntr_app_tcl_sounds_frame(platform);
@@ -918,12 +926,12 @@ static TCL_Result _pntr_app_tcl_hold(TCL* tcl, int argc, const char* argv[], voi
 // Events
 
 /**
- * Processes an event for a file, which is relative to the script, like pntr_tcl's own files are, or
- * to the working directory for commands from stdin.
+ * The path of a file, which is relative to the script, like pntr_tcl's own files are, or to the
+ * working directory for commands from stdin.
  *
- * @return False if the file couldn't be saved or loaded.
+ * @return The path, to free with pntr_unload_memory(), or NULL without the memory for it.
  */
-static bool _pntr_app_tcl_file_event(TCL* tcl, pntr_app_event_type type, const char* file) {
+static char* _pntr_app_tcl_path(TCL* tcl, const char* file) {
     const char* script = pntr_tcl_get(tcl)->fileName;
     size_t directory = 0;
     if (script != NULL && file[0] != '/' && file[0] != '\\' && !(file[0] != '\0' && file[1] == ':')) {
@@ -936,12 +944,25 @@ static bool _pntr_app_tcl_file_event(TCL* tcl, pntr_app_event_type type, const c
     size_t size = strlen(file) + 1;
     char* path = (char*)pntr_load_memory(directory + size);
     if (path == NULL) {
-        return false;
+        return NULL;
     }
     if (directory > 0) {
         memcpy(path, script, directory);
     }
     memcpy(path + directory, file, size);
+    return path;
+}
+
+/**
+ * Processes an event for a file, which is relative to the script.
+ *
+ * @return False if the file couldn't be saved or loaded.
+ */
+static bool _pntr_app_tcl_file_event(TCL* tcl, pntr_app_event_type type, const char* file) {
+    char* path = _pntr_app_tcl_path(tcl, file);
+    if (path == NULL) {
+        return false;
+    }
 
     pntr_app_event event = _pntr_app_tcl_event_of(_pntr_app_tcl_app(tcl), type);
     bool succeeded = true;
@@ -987,6 +1008,48 @@ static TCL_Result _pntr_app_tcl_load(TCL* tcl, int argc, const char* argv[], voi
         return TCL_Error(tcl, "couldn't load \"%s\"", argv[1]);
     }
     return TCL_OK;
+}
+
+/**
+ * recordstart file: starts recording the frames to an animated GIF, beside the script.
+ */
+static TCL_Result _pntr_app_tcl_recordstart(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    (void)userdata;
+    if (TCL_CheckArgs(tcl, argc, 1, 1, "recordstart file") != TCL_OK) {
+        return TCL_ERROR;
+    }
+    pntr_app* app = _pntr_app_tcl_app(tcl);
+    if (!pntr_app_has_feature(app, PNTR_APP_FEATURE_RECORDING)) {
+        return TCL_Error(tcl, "recording was left out, with PNTR_APP_NO_GIF");
+    }
+    if (pntr_app_recording(app)) {
+        return TCL_Error(tcl, "already recording");
+    }
+    size_t length = strlen(argv[1]);
+    const char* extension = argv[1] + ((length < 4) ? 0 : length - 4);
+    if (length < 4 || extension[0] != '.' || (extension[1] | 0x20) != 'g' || (extension[2] | 0x20) != 'i' || (extension[3] | 0x20) != 'f') {
+        return TCL_Error(tcl, "can't record to \"%s\", use a .gif", argv[1]);
+    }
+    char* path = _pntr_app_tcl_path(tcl, argv[1]);
+    bool started = path != NULL && pntr_app_start_recording(app, path);
+    pntr_unload_memory(path);
+    return started ? TCL_OK : TCL_Error(tcl, "couldn't record to \"%s\"", argv[1]);
+}
+
+/**
+ * recordstop: stops recording, and saves the GIF.
+ */
+static TCL_Result _pntr_app_tcl_recordstop(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    (void)userdata;
+    (void)argv;
+    if (argc != 1) {
+        return TCL_WrongArgs(tcl, "recordstop");
+    }
+    pntr_app* app = _pntr_app_tcl_app(tcl);
+    if (!pntr_app_recording(app)) {
+        return TCL_Error(tcl, "not recording");
+    }
+    return pntr_app_stop_recording(app) ? TCL_OK : TCL_Error(tcl, "couldn't save the recording");
 }
 
 /**
@@ -1099,6 +1162,8 @@ bool pntr_app_platform_init(pntr_app* app) {
         {"until", _pntr_app_tcl_until},
         {"size", _pntr_app_tcl_size},
         {"exit", _pntr_app_tcl_exit},
+        {"recordstart", _pntr_app_tcl_recordstart},
+        {"recordstop", _pntr_app_tcl_recordstop},
 
         // Keyboard
         {"key", _pntr_app_tcl_key_tap},
@@ -1151,6 +1216,13 @@ bool pntr_app_platform_init(pntr_app* app) {
         "proc record {pattern frames} {\n"
         "    if {![string is integer -strict $frames]} { error \"expected integer but got \\\"$frames\\\"\" }\n"
         "    if {$frames < 0} { error \"frames can't be negative\" }\n"
+        "    if {[string match -nocase *.gif $pattern]} {\n"
+        "        recordstart $pattern\n"
+        "        set failed [catch {frame $frames} message]\n"
+        "        recordstop\n"
+        "        if {$failed} { error $message }\n"
+        "        return\n"
+        "    }\n"
         "    for {set i 0} {$i < $frames} {incr i} {\n"
         "        frame\n"
         "        screenshot [format $pattern $i]\n"

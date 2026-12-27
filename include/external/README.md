@@ -12,16 +12,18 @@ Every licence below is the one the file declares in its own header comment.
 | `sokol_args.h` | sokol | https://github.com/floooh/sokol | zlib/libpng. Copyright (c) 2018 Andre Weissflog. |
 | `pico_b64.h` | pico_headers | https://github.com/empyreanx/pico_headers (*) | MIT. Copyright (c) 2022 James McLean, (c) 2014 Little Star Media, Inc. (Joseph Werle). |
 | `prand.h` | prand | https://github.com/RobLoach/prand | zlib/libpng. Copyright (c) 2026 Ramon Santamaria (@raysan5), Rob Loach (@RobLoach). |
+| `msf_gif.h` | msf_gif | https://github.com/notnullnotvoid/msf_gif (*) | MIT or public domain (Unlicense), whichever is preferred. Copyright (c) 2025 Miles Fogle. |
 | `emscripten_clipboard.h` | emscripten_clipboard | https://github.com/RobLoach/emscripten_clipboard | zlib/libpng. Copyright 2024 Rob Loach (@RobLoach). |
 
 Notes:
 
 - `sokol_args.h`, `prand.h` and `emscripten_clipboard.h` state their own project URL in the
-  header comment. The two marked (*) do not, so those URLs are not taken from the vendored file:
+  header comment. The three marked (*) do not, so those URLs are not taken from the vendored file:
     - `termbox2.h` declares only the MIT licence and `TB_VERSION_STR "2.7.0-dev"`.
     - `pico_b64.h` declares the MIT licence and describes itself as a repackaged, modified version
       of [b64.c](https://github.com/littlstar/b64.c) by Joseph Werle, which is the only URL it
       gives for its own code. It ships as part of the pico_headers collection.
+    - `msf_gif.h` declares version 2.4 and its choice of two licences.
 - `prand.h` notes that it is built on raylib's
   [`rprand.h`](https://github.com/raysan5/raylib/blob/master/src/external/rprand.h), which is why
   Ramon Santamaria holds the first copyright.

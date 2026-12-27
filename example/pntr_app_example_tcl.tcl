@@ -1,4 +1,4 @@
-# Plays the example with pntr_app_example_tcl, saving screenshots to screenshots/.
+# Plays the example with pntr_app_example_tcl, saving screenshots and a GIF to screenshots/.
 #
 #     mkdir -p screenshots
 #     ./pntr_app_example_tcl --script=pntr_app_example_tcl.tcl
@@ -19,9 +19,11 @@ click 190 50 right
 frame 15
 screenshot screenshots/confetti.png 2
 
-# Drag sparkles across the sky, recording each frame.
+# Drag sparkles across the sky, recording them as a GIF.
+recordstart screenshots/sparkles.gif
 drag 30 70 220 40 30
-record screenshots/sparkles_%03d.png 20
+frame 20
+recordstop
 
 # Hide the help, and show where the mouse is.
 key h

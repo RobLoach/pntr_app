@@ -16,6 +16,9 @@
 *       PNTR_APP_RAYLIB
 *       PNTR_APP_RGFW
 *       PNTR_APP_WEB
+*       PNTR_APP_GIF_FPS: The frames per second of a recording, 30 by default
+*       PNTR_APP_NO_GIF: Leave out recording, and the GIF encoder with it, as libretro and ESP32 do
+*       PNTR_APP_ENABLE_GIF: Have recording on libretro and ESP32 too
 *
 *   LICENSE: zlib/libpng
 *
@@ -519,6 +522,14 @@ struct pntr_app {
      * @see pntr_app_save_size()
      */
     size_t saveSize;
+
+    /**
+     * The recording in progress, or NULL when there isn't one.
+     *
+     * @see pntr_app_start_recording()
+     * @see pntr_app_stop_recording()
+     */
+    void* recording;
 };
 
 typedef void pntr_sound;
@@ -695,6 +706,62 @@ PNTR_APP_API const char* pntr_app_title(pntr_app* app);
 PNTR_APP_API bool pntr_app_set_size(pntr_app* app, int width, int height);
 
 /**
+ * Start recording the screen to an animated GIF.
+ *
+ * Every update() from here on is a candidate frame, until pntr_app_stop_recording() writes the
+ * file. Frames are taken at PNTR_APP_GIF_FPS, 30 by default, however fast the application runs,
+ * and play back at the speed they were recorded. The file is encoded in memory, and only
+ * written when the recording stops.
+ *
+ * A recording has one size, which is the screen's at its first frame. Changing the size after
+ * that, like with pntr_app_set_size(), stops it, and so does closing the application. Either
+ * way, what was recorded so far is saved.
+ *
+ * @code
+ * if (pntr_app_key_pressed(app, PNTR_APP_KEY_F12)) {
+ *     if (pntr_app_recording(app)) {
+ *         pntr_app_stop_recording(app);
+ *     }
+ *     else {
+ *         pntr_app_start_recording(app, "recording.gif");
+ *     }
+ * }
+ * @endcode
+ *
+ * @param app The application to record.
+ * @param fileName Where to save the recording, which has to end in .gif.
+ *
+ * @return True when the recording started. False when one is already running, the file name
+ * isn't a .gif, there's no memory for it, or recording was left out with PNTR_APP_NO_GIF.
+ *
+ * @see pntr_app_stop_recording()
+ * @see pntr_app_recording()
+ * @see PNTR_APP_FEATURE_RECORDING
+ */
+PNTR_APP_API bool pntr_app_start_recording(pntr_app* app, const char* fileName);
+
+/**
+ * Stop the recording, and save it to the file given to pntr_app_start_recording().
+ *
+ * @param app The application being recorded.
+ *
+ * @return True when the file was saved. False when there was no recording, or it couldn't be
+ * encoded or written.
+ *
+ * @see pntr_app_start_recording()
+ */
+PNTR_APP_API bool pntr_app_stop_recording(pntr_app* app);
+
+/**
+ * Whether the screen is being recorded.
+ *
+ * @param app The application to check.
+ *
+ * @return True between pntr_app_start_recording() and pntr_app_stop_recording().
+ */
+PNTR_APP_API bool pntr_app_recording(pntr_app* app);
+
+/**
  * Sets the application's window icon.
  *
  * @param app The application to act on.
@@ -777,6 +844,7 @@ typedef enum pntr_app_feature {
     PNTR_APP_FEATURE_FILE_DROPPED, /** Drag and dropping a file onto the application. */
     PNTR_APP_FEATURE_SAVE_LOAD, /** Saving and loading state, through PNTR_APP_EVENTTYPE_SAVE and PNTR_APP_EVENTTYPE_LOAD. */
     PNTR_APP_FEATURE_CHEAT, /** Cheat codes, through PNTR_APP_EVENTTYPE_CHEAT. */
+    PNTR_APP_FEATURE_RECORDING, /** Recording the screen to an animated GIF, with pntr_app_start_recording(). */
     PNTR_APP_FEATURE_LAST
 } pntr_app_feature;
 
@@ -956,6 +1024,14 @@ PNTR_APP_API void pntr_app_log_ex(pntr_app_log_type type, const char* message, .
 PNTR_APP_API void pntr_app_update_fps(pntr_app* app);
 
 /**
+ * Offers the screen to the recording, if there is one. Platforms call this after each update().
+ *
+ * @see pntr_app_start_recording()
+ * @internal
+ */
+PNTR_APP_API void pntr_app_record_frame(pntr_app* app);
+
+/**
  * Manually save/load the data.
  *
  * @return True when the file was written or read, false otherwise.
@@ -1020,6 +1096,18 @@ PNTR_APP_API bool pntr_app_save_header_read(const void* data, size_t size, size_
 
 #ifndef PNTR_APP_SAVE_FILENAME
     #define PNTR_APP_SAVE_FILENAME "pntr_app.save"
+#endif
+
+#ifndef PNTR_APP_GIF_FPS
+/**
+ * How many frames a second a recording takes of the screen, however fast the application runs.
+ *
+ * GIF frames last a whole number of hundredths of a second, and browsers slow down the ones
+ * under two, so 50 is as fast as it gets.
+ *
+ * @see pntr_app_start_recording()
+ */
+#define PNTR_APP_GIF_FPS 30
 #endif
 
 #ifndef PNTR_APP_SARGS_MAX_ARGS
@@ -1109,6 +1197,49 @@ pntr_app PNTR_APP_MAIN(int argc, char* argv[]);
 #define PICO_B64_CEIL(x) PNTR_CEILF((float)x)
 #include "external/pico_b64.h"
 
+// msf_gif: GIF encoder, for recording the screen.
+#ifndef PNTR_APP_NO_GIF
+    #if defined(__GNUC__) || defined(__clang__)
+        #pragma GCC diagnostic push
+        #pragma GCC diagnostic ignored "-Wpragmas"
+        #pragma GCC diagnostic ignored "-Wunknown-warning-option"
+        #pragma GCC diagnostic ignored "-Wconversion"
+        #pragma GCC diagnostic ignored "-Wsign-conversion"
+        #pragma GCC diagnostic ignored "-Wmissing-field-initializers"
+        #pragma GCC diagnostic ignored "-Wold-style-declaration"
+        #pragma GCC diagnostic ignored "-Wunused-parameter"
+    #elif defined(_MSC_VER)
+        #pragma warning(push, 0)
+    #endif
+
+    // Its functions aren't static, so they're given names of their own. Otherwise they'd
+    // collide with any other copy that gets linked in, like the one in raylib before 6.0.
+    // An application that already included msf_gif.h itself gets to keep its own.
+    #ifndef MSF_GIF_H
+        #define msf_gif_begin pntr_app_msf_gif_begin
+        #define msf_gif_frame pntr_app_msf_gif_frame
+        #define msf_gif_end pntr_app_msf_gif_end
+        #define msf_gif_free pntr_app_msf_gif_free
+        #define msf_gif_begin_to_file pntr_app_msf_gif_begin_to_file
+        #define msf_gif_frame_to_file pntr_app_msf_gif_frame_to_file
+        #define msf_gif_end_to_file pntr_app_msf_gif_end_to_file
+        #define msf_gif_alpha_threshold pntr_app_msf_gif_alpha_threshold
+        #define msf_gif_bgra_flag pntr_app_msf_gif_bgra_flag
+    #endif
+
+    #define MSF_GIF_MALLOC(contextPointer, newSize) PNTR_MALLOC(newSize)
+    #define MSF_GIF_REALLOC(contextPointer, oldMemory, oldSize, newSize) PNTR_REALLOC(oldMemory, newSize)
+    #define MSF_GIF_FREE(contextPointer, oldMemory, oldSize) PNTR_FREE(oldMemory)
+    #define MSF_GIF_IMPL
+    #include "external/msf_gif.h"
+
+    #if defined(__GNUC__) || defined(__clang__)
+        #pragma GCC diagnostic pop
+    #elif defined(_MSC_VER)
+        #pragma warning(pop)
+    #endif
+#endif  // PNTR_APP_NO_GIF
+
 /**
  * Retrieve a bit flag for the given button.
  */
@@ -1164,6 +1295,7 @@ void pntr_app_emscripten_update_loop(void* application) {
                 return;
             }
         }
+        pntr_app_record_frame(app);
 
         // Clear the input edges for the next frame, now that update() has had a chance to see
         // them. The browser delivers its input events between frames, so clearing at the top of
@@ -1236,6 +1368,7 @@ int main(int argc, char* argv[]) {
                     break;
                 }
             }
+            pntr_app_record_frame(&app);
 
             // Render
             if (!pntr_app_platform_render(&app)) {
@@ -1260,6 +1393,9 @@ static void pntr_app_sokol_args_free(void* ptr, void* user_data) {
     (void)user_data;
     pntr_unload_memory(ptr);
 }
+
+static bool _pntr_app_recording_end(pntr_app* app, bool save);
+static void _pntr_app_recording_resize(pntr_app* app);
 
 PNTR_APP_API bool pntr_app_init(pntr_app* app, int argc, char* argv[]) {
     if (app == NULL) {
@@ -1332,6 +1468,7 @@ PNTR_APP_API bool pntr_app_init(pntr_app* app, int argc, char* argv[]) {
             #ifdef PNTR_APP_CLOSE_AUDIO
                 PNTR_APP_CLOSE_AUDIO(app);
             #endif
+            _pntr_app_recording_end(app, false);
             pntr_unload_image(app->screen);
             app->screen = NULL;
             sargs_shutdown();
@@ -1354,6 +1491,9 @@ PNTR_APP_API void pntr_app_close(pntr_app* app) {
     if (app->close != NULL) {
         app->close(app);
     }
+
+    // Save the recording, if the application left one running.
+    pntr_app_stop_recording(app);
 
     #ifdef PNTR_APP_CLOSE_AUDIO
     PNTR_APP_CLOSE_AUDIO(app);
@@ -1830,6 +1970,9 @@ PNTR_APP_API bool pntr_app_set_size(pntr_app* app, int width, int height) {
         return false;
     }
 
+    // A recording has one size, so it ends here, if it has any frames yet.
+    _pntr_app_recording_resize(app);
+
     // Swap the buffers in place, so that the screen pointer update() was given stays valid.
     pntr_image oldScreen = *app->screen;
     *app->screen = *new_screen;
@@ -2125,6 +2268,14 @@ PNTR_APP_API bool pntr_app_has_feature(pntr_app* app, pntr_app_feature feature) 
                 return false;
             #endif
 
+        // Built into pntr_app itself, unless it was left out.
+        case PNTR_APP_FEATURE_RECORDING:
+            #ifndef PNTR_APP_NO_GIF
+                return true;
+            #else
+                return false;
+            #endif
+
         case PNTR_APP_FEATURE_LAST:
         default:
             return false;
@@ -2268,6 +2419,223 @@ PNTR_APP_API pntr_app_mouse_button pntr_app_mouse_button_from_name(const char* n
         }
     }
     return PNTR_APP_MOUSE_BUTTON_UNKNOWN;
+}
+
+#ifndef PNTR_APP_NO_GIF
+/**
+ * A recording in progress, which pntr_app::recording points to.
+ */
+typedef struct pntr_app_recording_state {
+    MsfGifState gif;    // The encoder, which holds the frames until the recording stops.
+    char* fileName;     // Where the recording is saved.
+    int width;          // The size of the recording, which is the screen's at the first frame.
+    int height;
+    int frames;         // How many frames have been taken.
+    bool failed;        // The encoder couldn't go on, so there's nothing left to save.
+    float due;          // Seconds towards the next frame, which is taken at PNTR_APP_GIF_FPS.
+    float elapsed;      // Seconds since the last frame was taken.
+    float carry;        // Hundredths of a second cut off the frame delays so far, owed to the next.
+} pntr_app_recording_state;
+
+/**
+ * Adds the screen to the recording as a frame.
+ *
+ * @param hundredths How long the frame lasts, in hundredths of a second.
+ */
+static void _pntr_app_recording_encode(pntr_app* app, pntr_app_recording_state* recording, float hundredths) {
+    // The encoder starts with the first frame, so that the screen can be resized up until then.
+    // The size is stored in 16 bits.
+    if (recording->frames == 0) {
+        recording->width = app->screen->width;
+        recording->height = app->screen->height;
+        if (recording->width > 65535 || recording->height > 65535 ||
+                msf_gif_begin(&recording->gif, recording->width, recording->height) == 0) {
+            recording->failed = true;
+            pntr_app_log(PNTR_APP_LOG_ERROR, "pntr_app: Failed to start the recording");
+            return;
+        }
+    }
+
+    // Delays are whole hundredths, so what's cut off one frame goes onto the next, and the
+    // recording keeps time. They're cut off rather than rounded so that no frame is ever due
+    // late: a player then shows each one on the same display refresh the application did,
+    // where a late one would wait for the next refresh, and stutter. Browsers play anything
+    // under two as ten.
+    hundredths += recording->carry;
+    int delay = (int)(hundredths + 0.01f);
+    if (delay < 2) {
+        delay = 2;
+    }
+    else if (delay > 65535) {
+        delay = 65535;
+        hundredths = 65535.0f;
+    }
+    recording->carry = hundredths - (float)delay;
+    recording->elapsed = 0.0f;
+
+    #ifdef PNTR_PIXELFORMAT_ARGB
+        msf_gif_bgra_flag = 1;
+    #else
+        msf_gif_bgra_flag = 0;
+    #endif
+
+    if (msf_gif_frame(&recording->gif, (uint8_t*)app->screen->data, delay, 16, app->screen->pitch) == 0) {
+        // It frees everything it had when it runs out of memory.
+        recording->failed = true;
+        pntr_app_log(PNTR_APP_LOG_ERROR, "pntr_app: Ran out of memory for the recording");
+        return;
+    }
+
+    recording->frames++;
+}
+#endif  // PNTR_APP_NO_GIF
+
+/**
+ * Ends the recording and frees it.
+ *
+ * @param save Whether to write the file, rather than throw the recording away.
+ *
+ * @return True when the file was saved.
+ */
+static bool _pntr_app_recording_end(pntr_app* app, bool save) {
+    #ifdef PNTR_APP_NO_GIF
+        (void)app;
+        (void)save;
+        return false;
+    #else
+        if (app == NULL || app->recording == NULL) {
+            return false;
+        }
+
+        pntr_app_recording_state* recording = (pntr_app_recording_state*)app->recording;
+
+        // A recording that stops before any update() still has the screen to show.
+        if (save && recording->frames == 0 && !recording->failed && app->screen != NULL) {
+            _pntr_app_recording_encode(app, recording, 100.0f / (float)(PNTR_APP_GIF_FPS));
+        }
+
+        // This frees the encoder, and gives back nothing if it never started, or failed.
+        bool saved = false;
+        MsfGifResult result = msf_gif_end(&recording->gif);
+        if (save) {
+            if (result.data != NULL && recording->frames > 0 && result.dataSize <= (size_t)0xFFFFFFFF) {
+                saved = pntr_save_file(recording->fileName, result.data, (unsigned int)result.dataSize);
+            }
+            if (!saved) {
+                pntr_app_log(PNTR_APP_LOG_ERROR, "pntr_app: Failed to save the recording");
+            }
+        }
+        msf_gif_free(result);
+
+        pntr_unload_memory(recording->fileName);
+        pntr_unload_memory(recording);
+        app->recording = NULL;
+
+        return saved;
+    #endif
+}
+
+PNTR_APP_API bool pntr_app_start_recording(pntr_app* app, const char* fileName) {
+    #ifdef PNTR_APP_NO_GIF
+        (void)app;
+        (void)fileName;
+        return false;
+    #else
+        if (app == NULL || app->screen == NULL || fileName == NULL || app->recording != NULL) {
+            return false;
+        }
+
+        // GIF is the only format there is to record to.
+        size_t length = PNTR_STRSIZE(fileName) - (size_t)1;
+        if (length < 4 || !_pntr_app_name_equals(fileName + length - 4, ".gif")) {
+            return false;
+        }
+
+        pntr_app_recording_state* recording = (pntr_app_recording_state*)pntr_load_memory(sizeof(pntr_app_recording_state));
+        if (recording == NULL) {
+            return false;
+        }
+        PNTR_MEMSET(recording, 0, sizeof(pntr_app_recording_state));
+
+        recording->fileName = (char*)pntr_load_memory(length + 1);
+        if (recording->fileName == NULL) {
+            pntr_unload_memory(recording);
+            return false;
+        }
+        PNTR_MEMCPY(recording->fileName, fileName, length + 1);
+
+        app->recording = recording;
+        return true;
+    #endif
+}
+
+/**
+ * Ends the recording when the screen is about to change size, as a recording has one size.
+ * One that has no frames yet carries on, at the new size.
+ */
+static void _pntr_app_recording_resize(pntr_app* app) {
+    #ifdef PNTR_APP_NO_GIF
+        (void)app;
+    #else
+        if (app->recording != NULL && ((pntr_app_recording_state*)app->recording)->frames > 0) {
+            pntr_app_stop_recording(app);
+        }
+    #endif
+}
+
+PNTR_APP_API bool pntr_app_stop_recording(pntr_app* app) {
+    return _pntr_app_recording_end(app, true);
+}
+
+PNTR_APP_API bool pntr_app_recording(pntr_app* app) {
+    return app != NULL && app->recording != NULL;
+}
+
+PNTR_APP_API void pntr_app_record_frame(pntr_app* app) {
+    #ifdef PNTR_APP_NO_GIF
+        (void)app;
+    #else
+        if (app == NULL || app->recording == NULL || app->screen == NULL) {
+            return;
+        }
+
+        pntr_app_recording_state* recording = (pntr_app_recording_state*)app->recording;
+        if (recording->failed) {
+            return;
+        }
+
+        // A recording has one size, so it ends when the screen changes without pntr_app_set_size().
+        if (recording->frames > 0 && (app->screen->width != recording->width || app->screen->height != recording->height)) {
+            pntr_app_stop_recording(app);
+            return;
+        }
+
+        float frameTime = 1.0f / (float)(PNTR_APP_GIF_FPS);
+
+        // The first frame is taken straight away, and lasts one frame of the recording.
+        if (recording->frames == 0) {
+            _pntr_app_recording_encode(app, recording, frameTime * 100.0f);
+            return;
+        }
+
+        // After that, it's the update() nearest to when each frame is due, shown for as long as
+        // it has been since the one before. One that's too soon to be given a delay waits.
+        recording->due += app->deltaTime;
+        recording->elapsed += app->deltaTime;
+        float hundredths = recording->elapsed * 100.0f;
+        if (recording->due + app->deltaTime * 0.5f < frameTime || hundredths + recording->carry < 1.99f) {
+            return;
+        }
+
+        // Keep what's left over, so the frames average out to the rate asked for. Unless the
+        // application stalled, where catching up would mean taking every update() for a while.
+        recording->due -= frameTime;
+        if (recording->due > frameTime) {
+            recording->due = 0.0f;
+        }
+
+        _pntr_app_recording_encode(app, recording, hundredths);
+    #endif
 }
 
 PNTR_APP_API bool pntr_app_letterbox(int screenWidth, int screenHeight, int surfaceWidth, int surfaceHeight, float* outX, float* outY, float* outWidth, float* outHeight) {

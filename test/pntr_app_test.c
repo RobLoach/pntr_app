@@ -12,6 +12,9 @@ typedef struct AppData {
 
 #include <stdio.h> // sprintf, fprintf
 #include <stdlib.h> // exit
+#include <string.h> // memcmp
+
+#include "pntr_app_test_gif.h"
 
 /**
  * Check a condition, reporting which one failed and where.
@@ -957,6 +960,122 @@ bool Init(pntr_app* app) {
         app->fpsTimer = 0.0f;
         app->fpsFrameCount = 0;
         app->actualFPS = 0;
+    }
+
+    // pntr_app_start_recording(), pntr_app_stop_recording(), pntr_app_recording()
+    {
+        const char* fileName = "pntr_app_test.gif";
+        unsigned int size = 0;
+        unsigned char* data;
+        int width, height, frames, hundredths, shortest;
+        pntr_color color = PNTR_BLANK;
+
+        ASSERT(pntr_app_has_feature(app, PNTR_APP_FEATURE_RECORDING));
+
+        // There's nothing to stop until a recording starts, and only a .gif can be recorded.
+        ASSERT(!pntr_app_recording(app));
+        ASSERT(!pntr_app_recording(NULL));
+        ASSERT(!pntr_app_stop_recording(app));
+        ASSERT(!pntr_app_stop_recording(NULL));
+        ASSERT(!pntr_app_start_recording(NULL, fileName));
+        ASSERT(!pntr_app_start_recording(app, NULL));
+        ASSERT(!pntr_app_start_recording(app, "pntr_app_test.png"));
+        ASSERT(!pntr_app_start_recording(app, "gif"));
+        ASSERT(!pntr_app_recording(app));
+        pntr_app_record_frame(app);
+        pntr_app_record_frame(NULL);
+
+        // One recording at a time.
+        ASSERT(pntr_app_start_recording(app, fileName));
+        ASSERT(pntr_app_recording(app));
+        ASSERT(!pntr_app_start_recording(app, "pntr_app_test_second.gif"));
+
+        // A second at 60 frames per second is recorded at PNTR_APP_GIF_FPS, so every other frame.
+        app->deltaTime = 1.0f / 60.0f;
+        for (int i = 0; i < 60; i++) {
+            pntr_clear_background(app->screen, PNTR_RED);
+            pntr_draw_rectangle_fill(app->screen, i, 4, 8, 8, PNTR_WHITE);
+            pntr_app_record_frame(app);
+        }
+        ASSERT(pntr_app_stop_recording(app));
+        ASSERT(!pntr_app_recording(app));
+        ASSERT(!pntr_app_stop_recording(app));
+
+        // The delays are whole hundredths of a second, which still add up to the second.
+        data = pntr_load_file(fileName, &size);
+        ASSERT(ParseGif(data, size, &width, &height, &frames, &hundredths, &shortest, &color));
+        ASSERT(width == 80);
+        ASSERT(height == 24);
+        ASSERT(frames == PNTR_APP_GIF_FPS);
+        ASSERT(hundredths >= 99 && hundredths <= 101);
+        ASSERT(shortest >= 2);
+        pntr_unload_file(data);
+
+        // The screen was red where the first frame starts, rather than blue.
+        ASSERT(color.rgba.r > 200);
+        ASSERT(color.rgba.b < 100);
+
+        // The recording keeps time however fast the application runs, without taking every frame.
+        ASSERT(pntr_app_start_recording(app, "PNTR_APP_TEST.GIF"));
+        app->deltaTime = 1.0f / 144.0f;
+        for (int i = 0; i < 144; i++) {
+            pntr_draw_point(app->screen, i % 80, i % 24, PNTR_BLUE);
+            pntr_app_record_frame(app);
+        }
+
+        // A stall isn't made up for with extra frames, and the frame after it has its delay.
+        app->deltaTime = 2.0f;
+        pntr_app_record_frame(app);
+        app->deltaTime = 1.0f / 144.0f;
+        pntr_app_record_frame(app);
+        ASSERT(pntr_app_stop_recording(app));
+        data = pntr_load_file("PNTR_APP_TEST.GIF", &size);
+        ASSERT(ParseGif(data, size, &width, &height, &frames, &hundredths, &shortest, &color));
+        ASSERT(frames >= PNTR_APP_GIF_FPS && frames <= PNTR_APP_GIF_FPS + 2);
+        ASSERT(hundredths >= 302 && hundredths <= 305);
+        ASSERT(shortest >= 2);
+        pntr_unload_file(data);
+        ASSERT(remove("PNTR_APP_TEST.GIF") == 0);
+
+        // Stopping before any update() saves the screen as it is.
+        ASSERT(pntr_app_start_recording(app, fileName));
+        ASSERT(pntr_app_stop_recording(app));
+        data = pntr_load_file(fileName, &size);
+        ASSERT(ParseGif(data, size, &width, &height, &frames, &hundredths, &shortest, &color));
+        ASSERT(frames == 1);
+        pntr_unload_file(data);
+
+        // A recording has one size, so resizing saves it.
+        ASSERT(pntr_app_start_recording(app, fileName));
+        pntr_app_record_frame(app);
+        pntr_app_record_frame(app);
+        ASSERT(pntr_app_set_size(app, 50, 10));
+        ASSERT(!pntr_app_recording(app));
+        data = pntr_load_file(fileName, &size);
+        ASSERT(ParseGif(data, size, &width, &height, &frames, &hundredths, &shortest, &color));
+        ASSERT(width == 80);
+        ASSERT(height == 24);
+        ASSERT(frames == 1);
+        pntr_unload_file(data);
+        ASSERT(pntr_app_set_size(app, 80, 24));
+
+        // Until its first frame, a recording follows the screen to its new size.
+        ASSERT(pntr_app_start_recording(app, fileName));
+        ASSERT(pntr_app_set_size(app, 50, 10));
+        ASSERT(pntr_app_recording(app));
+        pntr_app_record_frame(app);
+        ASSERT(pntr_app_stop_recording(app));
+        data = pntr_load_file(fileName, &size);
+        ASSERT(ParseGif(data, size, &width, &height, &frames, &hundredths, &shortest, &color));
+        ASSERT(width == 50);
+        ASSERT(height == 10);
+        ASSERT(frames == 1);
+        pntr_unload_file(data);
+        ASSERT(pntr_app_set_size(app, 80, 24));
+        ASSERT(remove(fileName) == 0);
+
+        // Put the delta time back the way it was found.
+        app->deltaTime = 0.0f;
     }
 
     // Set up the application data.

@@ -74,6 +74,19 @@ assert {[fps] == 30}
 record pntr_app_tcl_test_%02d.png 3
 assert {[catch {record bad_%d.png abc} message] && $message eq {expected integer but got "abc"}}
 assert {[catch {record bad_%d.png -1} message] && $message eq "frames can't be negative"}
+
+# A name ending in .gif records one animated GIF, which at 30 frames per second has every
+# frame, and plays for as long as the frames took: 6 of them are 20 hundredths of a second.
+record pntr_app_tcl_test.gif 6
+assert {[gif pntr_app_tcl_test.gif] eq "32 16 6 20"}
+
+# recordstart and recordstop record across other commands, replacing the file.
+recordstart pntr_app_tcl_test.GIF
+frame
+key f2
+recordstop
+assert {[gif pntr_app_tcl_test.GIF] eq "32 16 3 10"}
+assert {[catch {record pntr_app_tcl_test.gif abc} message] && $message eq {expected integer but got "abc"}}
 puts [ascii 16]
 
 # Drawing, on a larger screen
@@ -123,7 +136,7 @@ hold key ctrl+alt 3
 
 # Scripts
 source pntr_app_tcl_test_source.tcl
-assert {[frame 0] == 117}
+assert {[frame 0] == 126}
 puts [format "done after %d frames" [frame 0]]
 exit
 

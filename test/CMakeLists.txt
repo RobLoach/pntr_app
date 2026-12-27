@@ -105,7 +105,7 @@ add_test(NAME pntr_app_tcl_test_errors
     WORKING_DIRECTORY ${scripts}
 )
 set_tests_properties(pntr_app_tcl_test_errors PROPERTIES PASS_REGULAR_EXPRESSION
-    "^still false after 3 frames\nstill failing after 3 frames: pixel 0 0 is #e62937ff, not white\ninvalid command name \"nothing\"\ncount can't be negative\nunknown key \"bogus\"\nunknown key \"f1x\"\nunknown key \"a\\+b\\+c\\+d\\+e\\+f\\+g\\+h\\+i\"\nunknown mouse button \"bogus\", use left, right, middle, x1 or x2\ngamepad index must be from 0 to 3\nwrong # args: should be \"gamepaddown button \\?index\\?\"\ncan't hold \"nothing\", use key, mouse or gamepad\nuse on or off, not \"maybe\"\ncouldn't load \"pntr_app_tcl_test_missing.sav\"\nthere's no key for \"\t\"\nwrong # args: should be \"arc x y radius start end color \\?thickness\\?\"\ntoo many nested evaluations \\(infinite loop\\?\\)\nfps must be positive\n60\nexpected a number from -1000000 to 1000000 but got \"60000000\"\n\na1/\n12\n$"
+    "^still false after 3 frames\nstill failing after 3 frames: pixel 0 0 is #e62937ff, not white\ninvalid command name \"nothing\"\ncount can't be negative\nunknown key \"bogus\"\nunknown key \"f1x\"\nunknown key \"a\\+b\\+c\\+d\\+e\\+f\\+g\\+h\\+i\"\nunknown mouse button \"bogus\", use left, right, middle, x1 or x2\ngamepad index must be from 0 to 3\nwrong # args: should be \"gamepaddown button \\?index\\?\"\ncan't hold \"nothing\", use key, mouse or gamepad\nuse on or off, not \"maybe\"\ncouldn't load \"pntr_app_tcl_test_missing.sav\"\nthere's no key for \"\t\"\nwrong # args: should be \"arc x y radius start end color \\?thickness\\?\"\ntoo many nested evaluations \\(infinite loop\\?\\)\nfps must be positive\n60\nexpected a number from -1000000 to 1000000 but got \"60000000\"\n\na1/\n12\nnot recording\ncan't record to \"pntr_app_tcl_test_errors\\.png\", use a \\.gif\nwrong # args: should be \"recordstart file\"\nalready recording\n$"
 )
 
 # exit can't be caught, so nothing runs after it, and its code is the exit code.
@@ -163,7 +163,7 @@ if(UNIX)
     set_tests_properties(pntr_app_tcl_test_stdin_replies PROPERTIES PASS_REGULAR_EXPRESSION "^\na\\\\nb\\\\\\\\c\nerror: stdin:3: bad\\\\nthing\n$")
 endif()
 
-# The example that runs any script, and the README's hello.tcl, which still draws the image it shows.
+# The example that runs any script, and the README's hello.tcl, which still records the GIF it shows.
 if (TARGET pntr_app_tcl)
     add_test(NAME pntr_app_tcl_example
         COMMAND pntr_app_tcl ${scripts}/pntr_app_tcl_test_example.tcl gold
@@ -177,12 +177,14 @@ if (TARGET pntr_app_tcl)
 
     set(hello ${CMAKE_CURRENT_BINARY_DIR}/hello)
     configure_file(${PROJECT_SOURCE_DIR}/example/hello.tcl ${hello}/hello.tcl COPYONLY)
-    configure_file(${PROJECT_SOURCE_DIR}/example/hello.png ${hello}/expected.png COPYONLY)
-    file(WRITE ${hello}/check.tcl "source hello.tcl\nassert image expected.png\n")
     add_test(NAME pntr_app_tcl_hello
-        COMMAND pntr_app_tcl check.tcl
+        COMMAND pntr_app_tcl hello.tcl
         WORKING_DIRECTORY ${hello}
     )
+    add_test(NAME pntr_app_tcl_hello_gif
+        COMMAND ${CMAKE_COMMAND} -E compare_files ${hello}/hello.gif ${PROJECT_SOURCE_DIR}/example/hello.gif
+    )
+    set_tests_properties(pntr_app_tcl_hello_gif PROPERTIES DEPENDS pntr_app_tcl_hello)
 endif()
 
 # Plays the example, with the script copied beside its resources, as it saves its screenshots there.
