@@ -170,6 +170,11 @@ if (TARGET pntr_app_tcl)
         WORKING_DIRECTORY ${scripts}
     )
 
+    # An error in the script's close fails, even after exit.
+    file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/close.tcl "proc close {} {assert 0}\nframe\nexit\n")
+    add_test(NAME pntr_app_tcl_close COMMAND pntr_app_tcl ${CMAKE_CURRENT_BINARY_DIR}/close.tcl)
+    set_tests_properties(pntr_app_tcl_close PROPERTIES WILL_FAIL TRUE)
+
     set(hello ${CMAKE_CURRENT_BINARY_DIR}/hello)
     configure_file(${PROJECT_SOURCE_DIR}/example/hello.tcl ${hello}/hello.tcl COPYONLY)
     configure_file(${PROJECT_SOURCE_DIR}/example/hello.png ${hello}/expected.png COPYONLY)
