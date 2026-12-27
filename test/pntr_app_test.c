@@ -716,19 +716,23 @@ bool Init(pntr_app* app) {
     // pntr_load_sound(), pntr_load_sound_from_memory(), pntr_sound_playing()
     {
         // An unsupported extension is refused before the file is ever read.
-        ASSERT(pntr_load_sound("sound.mp3") == NULL);
+        ASSERT(pntr_load_sound(app, "sound.mp3") == NULL);
 
         // A supported extension that isn't on disk fails too.
-        ASSERT(pntr_load_sound("this-file-does-not-exist.wav") == NULL);
+        ASSERT(pntr_load_sound(app, "this-file-does-not-exist.wav") == NULL);
 
         // Loading from memory needs actual data.
         unsigned char soundData[4] = {1, 2, 3, 4};
-        ASSERT(pntr_load_sound_from_memory(PNTR_APP_SOUND_TYPE_WAV, NULL, 4) == NULL);
-        ASSERT(pntr_load_sound_from_memory(PNTR_APP_SOUND_TYPE_WAV, soundData, 0) == NULL);
+        ASSERT(pntr_load_sound_from_memory(app, PNTR_APP_SOUND_TYPE_WAV, NULL, 4) == NULL);
+        ASSERT(pntr_load_sound_from_memory(app, PNTR_APP_SOUND_TYPE_WAV, soundData, 0) == NULL);
+
+        // Sounds are loaded for an application.
+        ASSERT(pntr_load_sound(NULL, "sound.wav") == NULL);
+        ASSERT(pntr_load_sound_from_memory(NULL, PNTR_APP_SOUND_TYPE_WAV, soundData, 4) == NULL);
 
         #ifndef PNTR_APP_LOAD_SOUND_FROM_MEMORY
             // This platform has no sound device, so there's nothing to load the sound onto.
-            ASSERT(pntr_load_sound_from_memory(PNTR_APP_SOUND_TYPE_WAV, soundData, 4) == NULL);
+            ASSERT(pntr_load_sound_from_memory(app, PNTR_APP_SOUND_TYPE_WAV, soundData, 4) == NULL);
         #endif
 
         // Every sound function tolerates a NULL sound.

@@ -1204,12 +1204,12 @@ void pntr_app_libretro_close_audio(pntr_app* app) {
 
 #ifndef PNTR_APP_LOAD_SOUND_FROM_MEMORY
 #define PNTR_APP_LOAD_SOUND_FROM_MEMORY pntr_app_platform_load_sound_from_memory
-pntr_sound* pntr_app_platform_load_sound_from_memory(pntr_app_sound_type type, unsigned char* data, unsigned int dataSize) {
+pntr_sound* pntr_app_platform_load_sound_from_memory(pntr_app* app, pntr_app_sound_type type, unsigned char* data, unsigned int dataSize) {
     if (type == PNTR_APP_SOUND_TYPE_UNKNOWN) {
         return pntr_set_error(PNTR_ERROR_INVALID_ARGS);
     }
 
-    if (pntr_app_libretro == NULL) {
+    if (app->platform == NULL) {
         // libretro needs to be initialized before usage.
         return pntr_set_error(PNTR_ERROR_FAILED_TO_OPEN);
     }
@@ -1253,12 +1253,9 @@ pntr_sound* pntr_app_platform_load_sound_from_memory(pntr_app_sound_type type, u
     output->voice = NULL;
     output->volume = 1.0f;
     output->playing = false;
-    output->next = NULL;
-    pntr_sound_libretro** sounds = pntr_app_libretro_sounds();
-    if (sounds != NULL) {
-        output->next = *sounds;
-        *sounds = output;
-    }
+    pntr_app_libretro_platform* platform = (pntr_app_libretro_platform*)app->platform;
+    output->next = platform->sounds;
+    platform->sounds = output;
 
     return (pntr_sound*)output;
 }

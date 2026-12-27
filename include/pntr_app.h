@@ -10,6 +10,7 @@
 *   CONFIGURATION:
 *       PNTR_APP_CLI
 *       PNTR_APP_ESP32
+*       PNTR_APP_TCL
 *       PNTR_APP_SDL
 *       PNTR_APP_LIBRETRO
 *       PNTR_APP_RAYLIB
@@ -525,17 +526,19 @@ typedef void pntr_sound;
 /**
  * Load a sound from the given path. Supports .wav or .ogg files.
  *
+ * @param app The application to load the sound for, which must be initialized.
  * @param fileName The filename of the sound file to load.
  *
  * @return The loaded sound, or NULL on failure.
  */
-PNTR_APP_API pntr_sound* pntr_load_sound(const char* fileName);
+PNTR_APP_API pntr_sound* pntr_load_sound(pntr_app* app, const char* fileName);
 
 /**
  * Load a sound from memory. Supports .wav or .ogg files.
  *
  * Will take ownership of the data and clear it when the sound is unloaded.
  *
+ * @param app The application to load the sound for, which must be initialized.
  * @param type The type of sound that we'll be loading (PNTR_APP_SOUND_TYPE_WAV, PNTR_APP_SOUND_TYPE_OGG, etc).
  * @param data The file data.
  * @param dataSize The size of the data in memory.
@@ -544,7 +547,7 @@ PNTR_APP_API pntr_sound* pntr_load_sound(const char* fileName);
  * @see PNTR_APP_SOUND_TYPE_WAV
  * @see PNTR_APP_SOUND_TYPE_OGG
  */
-PNTR_APP_API pntr_sound* pntr_load_sound_from_memory(pntr_app_sound_type type, unsigned char* data, unsigned int dataSize);
+PNTR_APP_API pntr_sound* pntr_load_sound_from_memory(pntr_app* app, pntr_app_sound_type type, unsigned char* data, unsigned int dataSize);
 
 /**
  * Unload the given sound.
@@ -993,6 +996,7 @@ PNTR_APP_API bool pntr_app_save_header_read(const void* data, size_t size, size_
 #define PNTR_APP_HEADER_ONLY
 #include "pntr_app_cli.h"
 #include "pntr_app_esp32.h"
+#include "pntr_app_tcl.h"
 #include "pntr_app_libretro.h"
 #include "pntr_app_raylib.h"
 #include "pntr_app_rgfw.h"
@@ -1071,6 +1075,7 @@ pntr_app PNTR_APP_MAIN(int argc, char* argv[]);
 
 #include "pntr_app_cli.h"
 #include "pntr_app_esp32.h"
+#include "pntr_app_tcl.h"
 #include "pntr_app_libretro.h"
 #include "pntr_app_raylib.h"
 #include "pntr_app_rgfw.h"
@@ -1083,6 +1088,12 @@ pntr_app PNTR_APP_MAIN(int argc, char* argv[]);
 
 #define PNTR_IMPLEMENTATION
 #include PNTR_APP_PNTR_H
+
+// The TCL platform's pntr_tcl.h, now that pntr's implementation is available to it.
+#if defined(PNTR_APP_TCL) && !defined(PNTR_APP_NO_TCL_IMPLEMENTATION)
+    #define PNTR_TCL_IMPLEMENTATION
+    #include PNTR_APP_PNTR_TCL_H
+#endif
 
 #ifndef PNTR_APP_LOG
     #include <stdio.h> // printf(), sprintf()
@@ -1387,7 +1398,11 @@ PNTR_APP_API pntr_app_sound_type pntr_app_get_file_sound_type(const char* fileNa
     return PNTR_APP_SOUND_TYPE_UNKNOWN;
 }
 
-PNTR_APP_API pntr_sound* pntr_load_sound(const char* fileName) {
+PNTR_APP_API pntr_sound* pntr_load_sound(pntr_app* app, const char* fileName) {
+    if (app == NULL) {
+        return pntr_set_error(PNTR_ERROR_INVALID_ARGS);
+    }
+
     pntr_app_sound_type type = pntr_app_get_file_sound_type(fileName);
     if (type == PNTR_APP_SOUND_TYPE_UNKNOWN) {
         return pntr_set_error(PNTR_ERROR_NOT_SUPPORTED);
@@ -1399,7 +1414,7 @@ PNTR_APP_API pntr_sound* pntr_load_sound(const char* fileName) {
         return NULL;
     }
 
-    pntr_sound* sound = pntr_load_sound_from_memory(type, data, bytesRead);
+    pntr_sound* sound = pntr_load_sound_from_memory(app, type, data, bytesRead);
 
     #ifndef PNTR_APP_LOAD_SOUND_FROM_MEMORY
         // With no platform hook there was nothing to take ownership of the data, so clean it
@@ -2322,13 +2337,13 @@ PNTR_APP_API void pntr_app_set_icon(pntr_app* app, pntr_image* icon) {
     #endif
 }
 
-PNTR_APP_API pntr_sound* pntr_load_sound_from_memory(pntr_app_sound_type type, unsigned char* data, unsigned int dataSize) {
-    if (data == NULL || dataSize <= 0) {
+PNTR_APP_API pntr_sound* pntr_load_sound_from_memory(pntr_app* app, pntr_app_sound_type type, unsigned char* data, unsigned int dataSize) {
+    if (app == NULL || data == NULL || dataSize <= 0) {
         return NULL;
     }
 
     #ifdef PNTR_APP_LOAD_SOUND_FROM_MEMORY
-        return PNTR_APP_LOAD_SOUND_FROM_MEMORY(type, data, dataSize);
+        return PNTR_APP_LOAD_SOUND_FROM_MEMORY(app, type, data, dataSize);
     #else
         (void)type;
         return NULL;

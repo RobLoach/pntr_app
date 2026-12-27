@@ -37,6 +37,7 @@
 typedef struct pntr_sound_raylib {
     Sound sound;
     bool loop;
+    struct pntr_app_raylib_platform* platform; // Where the sound is tracked.
 } pntr_sound_raylib;
 
 typedef struct pntr_app_raylib_platform {
@@ -158,8 +159,6 @@ Image pntr_app_raylib_image(pntr_image* image);
     }
     #define PNTR_APP_LOG pntr_app_raylib_log
 #endif
-
-pntr_app_raylib_platform* pntr_app_raylib_platform_instance = NULL;
 
 Image pntr_app_raylib_image(pntr_image* image) {
     Image output = { 0 };
@@ -426,12 +425,10 @@ bool pntr_app_platform_render(pntr_app* app) {
     EndDrawing();
 
     // Make sure sounds that are looping are still playing
-    if (pntr_app_raylib_platform_instance != NULL) {
-        for (int i = 0; i < pntr_app_raylib_platform_instance->soundCount; i++) {
-            pntr_sound_raylib* sound = pntr_app_raylib_platform_instance->sounds[i];
-            if (sound->loop && !IsSoundPlaying(sound->sound)) {
-                PlaySound(sound->sound);
-            }
+    for (int i = 0; i < platform->soundCount; i++) {
+        pntr_sound_raylib* sound = platform->sounds[i];
+        if (sound->loop && !IsSoundPlaying(sound->sound)) {
+            PlaySound(sound->sound);
         }
     }
 
@@ -459,8 +456,6 @@ bool pntr_app_platform_init(pntr_app* app) {
     SetWindowMinSize(50, 50);
     SetTargetFPS(app->fps);
 
-    pntr_app_raylib_platform_instance = platform;
-
     // Audio
     InitAudioDevice();
     platform->sounds = NULL;
@@ -485,8 +480,8 @@ void pntr_app_platform_close(pntr_app* app) {
         pntr_app_raylib_platform* platform = (pntr_app_raylib_platform*)app->platform;
         UnloadTexture(platform->screenTexture);
 
-        // Clean up any remaining sounds.
-        for (int i = 0; i < platform->soundCount; i++) {
+        // Clean up any remaining sounds, last first, as unloading one removes it from the array.
+        for (int i = platform->soundCount - 1; i >= 0; i--) {
             pntr_unload_sound((pntr_sound*)platform->sounds[i]);
         }
         MemFree(platform->sounds);
@@ -494,15 +489,13 @@ void pntr_app_platform_close(pntr_app* app) {
         pntr_unload_memory(app->platform);
     }
 
-    pntr_app_raylib_platform_instance = NULL;
-
     CloseAudioDevice();
     CloseWindow();
 }
 
 #ifndef PNTR_APP_LOAD_SOUND_FROM_MEMORY
 #define PNTR_APP_LOAD_SOUND_FROM_MEMORY pntr_app_raylib_load_sound_from_memory
-pntr_sound* pntr_app_raylib_load_sound_from_memory(pntr_app_sound_type type, unsigned char* data, unsigned int dataSize) {
+pntr_sound* pntr_app_raylib_load_sound_from_memory(pntr_app* app, pntr_app_sound_type type, unsigned char* data, unsigned int dataSize) {
     if (data == NULL || dataSize <= 0) {
         return NULL;
     }
@@ -542,10 +535,11 @@ pntr_sound* pntr_app_raylib_load_sound_from_memory(pntr_app_sound_type type, uns
 
     output->sound = sound;
     output->loop = false;
+    output->platform = (pntr_app_raylib_platform*)app->platform;
 
     // Add to the dynamic sound array
-    if (pntr_app_raylib_platform_instance != NULL) {
-        pntr_app_raylib_platform* plat = pntr_app_raylib_platform_instance;
+    if (output->platform != NULL) {
+        pntr_app_raylib_platform* plat = output->platform;
         if (plat->soundCount >= plat->soundCapacity) {
             int newCap = plat->soundCapacity == 0 ? 16 : plat->soundCapacity * 2;
             pntr_sound_raylib** newArr = (pntr_sound_raylib**)MemRealloc(plat->sounds, (unsigned int)((size_t)newCap * sizeof(pntr_sound_raylib*)));
@@ -572,8 +566,8 @@ void pntr_app_raylib_unload_sound(pntr_sound* sound) {
 
     // Remove the sound from the dynamic array
     pntr_sound_raylib* audio = (pntr_sound_raylib*)sound;
-    if (pntr_app_raylib_platform_instance != NULL) {
-        pntr_app_raylib_platform* plat = pntr_app_raylib_platform_instance;
+    if (audio->platform != NULL) {
+        pntr_app_raylib_platform* plat = audio->platform;
         for (int i = 0; i < plat->soundCount; i++) {
             if (plat->sounds[i] == audio) {
                 plat->sounds[i] = plat->sounds[--plat->soundCount];

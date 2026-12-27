@@ -66,6 +66,7 @@ PNTR_APP_LIBRETRO
 PNTR_APP_CLI
 PNTR_APP_WEB
 PNTR_APP_ESP32
+PNTR_APP_TCL
 ```
 
 ## API
@@ -126,8 +127,8 @@ bool pntr_app_letterbox(int screenWidth, int screenHeight, int surfaceWidth, int
 bool pntr_app_unproject_mouse(int screenWidth, int screenHeight, float destX, float destY, float destWidth, float destHeight, float* x, float* y);
 
 // Sounds
-pntr_sound* pntr_load_sound(const char* fileName);
-pntr_sound* pntr_load_sound_from_memory(pntr_app_sound_type type, unsigned char* data, unsigned int dataSize);
+pntr_sound* pntr_load_sound(pntr_app* app, const char* fileName);
+pntr_sound* pntr_load_sound_from_memory(pntr_app* app, pntr_app_sound_type type, unsigned char* data, unsigned int dataSize);
 void pntr_unload_sound(pntr_sound* sound);
 void pntr_play_sound(pntr_sound* sound, bool loop);
 void pntr_stop_sound(pntr_sound* sound);
@@ -157,6 +158,34 @@ You can disable building some examples by using...
 cmake -B build -DPNTR_APP_BUILD_EXAMPLE_SDL=false -DPNTR_APP_BUILD_EXAMPLE_RAYLIB=false -DPNTR_APP_BUILD_EXAMPLE_RGFW=false
 cmake --build build
 ```
+
+### TCL
+
+Define `PNTR_APP_TCL` to run without a window, driven by a [Tcl](https://www.tcl-lang.org/) script, for tests and screenshots. It needs [pntr_tcl](https://github.com/RobLoach/pntr_tcl) on the include path. [pntr_app_tcl.h](include/pntr_app_tcl.h) describes the commands.
+
+``` tcl
+# hello.tcl: pntr_app_tcl hello.tcl
+proc init {} {
+    size 160 80
+    set ::x 0
+}
+
+proc update {} {
+    global x
+    incr x
+    clear skyblue
+    fillcircle $x 40 24 gold
+    fillcircle [expr {$x - 8}] 34 3 black
+    fillcircle [expr {$x + 8}] 34 3 black
+    arc $x 40 13 25 155 black 2
+    text 76 36 black "Hello!"
+}
+
+frame 40
+screenshot hello.png
+```
+
+![hello.png](example/hello.png)
 
 ### ESP32
 
