@@ -370,9 +370,9 @@ bool pntr_app_platform_set_size(pntr_app* app, int width, int height) {
             // Add the message to the end of the log file.
             FILE* logFile = fopen(PNTR_APP_CLI_LOG_FILE, "a");
             if (logFile != NULL) {
-                const char* logType;
+                const char* logType = "INFO";
                 switch (type) {
-                    case PNTR_APP_LOG_INFO: logType = "INFO"; break;
+                    case PNTR_APP_LOG_INFO: break;
                     case PNTR_APP_LOG_WARNING: logType = "WARN"; break;
                     case PNTR_APP_LOG_ERROR: logType = "ERROR"; break;
                     case PNTR_APP_LOG_DEBUG: logType = "DEBUG"; break;
