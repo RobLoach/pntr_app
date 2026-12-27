@@ -565,7 +565,7 @@ void pntr_app_platform_render_surface(pntr_app* app, pntr_app_sdl_platform* plat
     }
     SDL_UnlockTexture(platform->texture);
 
-    SDL_FRect dstRect;
+    SDL_FRect dstRect = {0};
     pntr_app_platform_get_destination(app->screen, platform, &dstRect);
 
     SDL_RenderClear(platform->renderer);
@@ -574,7 +574,7 @@ void pntr_app_platform_render_surface(pntr_app* app, pntr_app_sdl_platform* plat
 }
 
 void pntr_app_platform_fix_mouse_coordinates(pntr_app* app, pntr_app_event* event, SDL_Window* window, SDL_MouseMotionEvent* mouseMotion) {
-    SDL_FRect dstRect;
+    SDL_FRect dstRect = {0};
     pntr_app_platform_get_destination(app->screen, app->platform, &dstRect);
 
     // Mouse motion is in window points, while the destination is in render pixels.
