@@ -20,8 +20,7 @@
  *                                 cheat code index on|off, cheatreset, or reset.
  *     proc close {} {}            When the application closes, if it was initialized.
  *
- * An error in one of them stops the script, and fails, as does init returning false. By close, the
- * exit code is already decided, so an error there is only printed.
+ * An error in one of them stops the script, and fails, as does init returning false.
  */
 #define PNTR_APP_IMPLEMENTATION
 #define PNTR_ENABLE_DEFAULT_FONT
@@ -206,7 +205,8 @@ static void Event(pntr_app* app, pntr_app_event* event) {
 
 static void Close(pntr_app* app) {
     if (pntr_app_userdata(app) != NULL) {
-        // exit leaves the script without any more commands to run.
+        // exit leaves the script stopped, without any more commands to run.
+        ((pntr_app_tcl_platform*)app->platform)->stopped = false;
         TCL_SetCommandLimit(pntr_app_tcl(app)->tcl, 1000000);
         const char* close[] = {"close"};
         Call(app, 1, close);

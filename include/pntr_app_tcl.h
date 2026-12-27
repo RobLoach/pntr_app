@@ -1354,6 +1354,12 @@ int main(int argc, char* argv[]) {
         succeeded = _pntr_app_tcl_run_stdin(tcl->tcl, platform);
     }
 
+    // Closed before the exit code is decided, so that the application can still fail with exit.
+    if (app.close != NULL) {
+        app.close(&app);
+        app.close = NULL;
+    }
+
     // exit isn't a failure on its own, but doesn't hide the ones before it.
     int exitCode = (platform->exitCode != 0) ? platform->exitCode : (succeeded ? 0 : 1);
     pntr_app_close(&app);
