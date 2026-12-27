@@ -32,7 +32,7 @@ static int dragFrames = 0;
 static float dragStartX = -1.0f, dragStartY = -1.0f, dragEndX = -1.0f, dragEndY = -1.0f;
 static float lastDeltaTime = 0.0f;
 
-static char dropped[64] = {0};
+static char dropped[1024] = {0};
 static char cheat[16] = {0};
 static int cheatIndex = -1;
 static bool cheatEnabled = true;
@@ -269,7 +269,9 @@ static void Close(pntr_app* app) {
     ASSERT(lastDeltaTime == 1.0f / 30.0f);
 
     // Events
-    ASSERT(strcmp(dropped, "some folder/file.txt") == 0);
+    // The file is relative to the script, which is run by its full path.
+    const char* file = "/tcl/some folder/file.txt";
+    ASSERT(strlen(dropped) > strlen(file) && strcmp(dropped + strlen(dropped) - strlen(file), file) == 0);
     ASSERT(cheatCount == 2);
     ASSERT(strcmp(cheat, "DEF") == 0 && cheatIndex == 3 && !cheatEnabled);
     ASSERT(cheatResetCount == 1);

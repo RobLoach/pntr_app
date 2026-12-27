@@ -66,7 +66,7 @@
  *     hold mouse button frames
  *     hold gamepad button frames ?index?
  *
- * Events
+ * Events, with files relative to the script, like pntr_tcl's
  *     drop file                          Drop a file onto the application.
  *     save file                          Save the application's state to a file.
  *     load file                          Load the application's state from a file.
@@ -905,14 +905,53 @@ static TCL_Result _pntr_app_tcl_hold(TCL* tcl, int argc, const char* argv[], voi
 
 // Events
 
+/**
+ * Processes an event for a file, which is relative to the script, like pntr_tcl's own files are, or
+ * to the working directory for commands from stdin.
+ *
+ * @return False if the file couldn't be saved or loaded.
+ */
+static bool _pntr_app_tcl_file_event(TCL* tcl, pntr_app_event_type type, const char* file) {
+    const char* script = pntr_tcl_get(tcl)->fileName;
+    size_t directory = 0;
+    if (script != NULL && file[0] != '/' && file[0] != '\\' && !(file[0] != '\0' && file[1] == ':')) {
+        for (size_t i = 0; script[i] != '\0'; i++) {
+            if (script[i] == '/' || script[i] == '\\') {
+                directory = i + 1;
+            }
+        }
+    }
+    size_t size = strlen(file) + 1;
+    char* path = (char*)pntr_load_memory(directory + size);
+    if (path == NULL) {
+        return false;
+    }
+    if (directory > 0) {
+        memcpy(path, script, directory);
+    }
+    memcpy(path + directory, file, size);
+
+    pntr_app_event event = _pntr_app_tcl_event_of(_pntr_app_tcl_app(tcl), type);
+    bool succeeded = true;
+    if (type == PNTR_APP_EVENTTYPE_FILE_DROPPED) {
+        event.fileDropped = path;
+        pntr_app_process_event(event.app, &event);
+    }
+    else {
+        succeeded = pntr_app_manual_save_load_data(event.app, &event, path);
+    }
+    pntr_unload_memory(path);
+    return succeeded;
+}
+
 static TCL_Result _pntr_app_tcl_drop(TCL* tcl, int argc, const char* argv[], void* userdata) {
     (void)userdata;
     if (TCL_CheckArgs(tcl, argc, 1, 1, "drop file") != TCL_OK) {
         return TCL_ERROR;
     }
-    pntr_app_event event = _pntr_app_tcl_event_of(_pntr_app_tcl_app(tcl), PNTR_APP_EVENTTYPE_FILE_DROPPED);
-    event.fileDropped = argv[1];
-    pntr_app_process_event(event.app, &event);
+    if (!_pntr_app_tcl_file_event(tcl, PNTR_APP_EVENTTYPE_FILE_DROPPED, argv[1])) {
+        return TCL_Error(tcl, "couldn't drop \"%s\"", argv[1]);
+    }
     return TCL_OK;
 }
 
@@ -921,8 +960,7 @@ static TCL_Result _pntr_app_tcl_save(TCL* tcl, int argc, const char* argv[], voi
     if (TCL_CheckArgs(tcl, argc, 1, 1, "save file") != TCL_OK) {
         return TCL_ERROR;
     }
-    pntr_app_event event = _pntr_app_tcl_event_of(_pntr_app_tcl_app(tcl), PNTR_APP_EVENTTYPE_SAVE);
-    if (!pntr_app_manual_save_load_data(event.app, &event, argv[1])) {
+    if (!_pntr_app_tcl_file_event(tcl, PNTR_APP_EVENTTYPE_SAVE, argv[1])) {
         return TCL_Error(tcl, "couldn't save \"%s\"", argv[1]);
     }
     return TCL_OK;
@@ -933,8 +971,7 @@ static TCL_Result _pntr_app_tcl_load(TCL* tcl, int argc, const char* argv[], voi
     if (TCL_CheckArgs(tcl, argc, 1, 1, "load file") != TCL_OK) {
         return TCL_ERROR;
     }
-    pntr_app_event event = _pntr_app_tcl_event_of(_pntr_app_tcl_app(tcl), PNTR_APP_EVENTTYPE_LOAD);
-    if (!pntr_app_manual_save_load_data(event.app, &event, argv[1])) {
+    if (!_pntr_app_tcl_file_event(tcl, PNTR_APP_EVENTTYPE_LOAD, argv[1])) {
         return TCL_Error(tcl, "couldn't load \"%s\"", argv[1]);
     }
     return TCL_OK;
