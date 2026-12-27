@@ -17,7 +17,7 @@
 *       PNTR_APP_RGFW
 *       PNTR_APP_WEB
 *       PNTR_APP_GIF_FPS: The frames per second of a recording, 30 by default
-*       PNTR_APP_DISABLE_GIF: Leave out recording, and the GIF encoder with it
+*       PNTR_APP_NO_GIF: Leave out recording, and the GIF encoder with it
 *
 *   LICENSE: zlib/libpng
 *
@@ -1196,7 +1196,7 @@ pntr_app PNTR_APP_MAIN(int argc, char* argv[]);
 #include "external/pico_b64.h"
 
 // msf_gif: GIF encoder, for recording the screen.
-#ifndef PNTR_APP_DISABLE_GIF
+#ifndef PNTR_APP_NO_GIF
     #if defined(__GNUC__) || defined(__clang__)
         #pragma GCC diagnostic push
         #pragma GCC diagnostic ignored "-Wpragmas"
@@ -1236,7 +1236,7 @@ pntr_app PNTR_APP_MAIN(int argc, char* argv[]);
     #elif defined(_MSC_VER)
         #pragma warning(pop)
     #endif
-#endif  // PNTR_APP_DISABLE_GIF
+#endif  // PNTR_APP_NO_GIF
 
 /**
  * Retrieve a bit flag for the given button.
@@ -2267,7 +2267,7 @@ PNTR_APP_API bool pntr_app_has_feature(pntr_app* app, pntr_app_feature feature) 
 
         // Built into pntr_app itself, unless it was left out.
         case PNTR_APP_FEATURE_RECORDING:
-            #ifndef PNTR_APP_DISABLE_GIF
+            #ifndef PNTR_APP_NO_GIF
                 return true;
             #else
                 return false;
@@ -2418,7 +2418,7 @@ PNTR_APP_API pntr_app_mouse_button pntr_app_mouse_button_from_name(const char* n
     return PNTR_APP_MOUSE_BUTTON_UNKNOWN;
 }
 
-#ifndef PNTR_APP_DISABLE_GIF
+#ifndef PNTR_APP_NO_GIF
 /**
  * A recording in progress, which pntr_app::recording points to.
  */
@@ -2431,7 +2431,7 @@ typedef struct pntr_app_recording_state {
     bool failed;        // The encoder ran out of memory, so there's nothing left to save.
     float due;          // Seconds towards the next frame, which is taken at PNTR_APP_GIF_FPS.
     float elapsed;      // Seconds since the last frame was taken.
-    float carry;        // Hundredths of a second that rounding the frame delays is out by.
+    float carry;        // Hundredths of a second cut off the frame delays so far, owed to the next.
 } pntr_app_recording_state;
 
 /**
@@ -2440,10 +2440,13 @@ typedef struct pntr_app_recording_state {
  * @param hundredths How long the frame lasts, in hundredths of a second.
  */
 static void _pntr_app_recording_encode(pntr_app* app, pntr_app_recording_state* recording, float hundredths) {
-    // Delays are whole hundredths, so what rounding takes off one frame goes onto the next,
-    // and the recording keeps time. Browsers play anything under two as ten.
+    // Delays are whole hundredths, so what's cut off one frame goes onto the next, and the
+    // recording keeps time. They're cut off rather than rounded so that no frame is ever due
+    // late: a player then shows each one on the same display refresh the application did,
+    // where a late one would wait for the next refresh, and stutter. Browsers play anything
+    // under two as ten.
     hundredths += recording->carry;
-    int delay = (int)(hundredths + 0.5f);
+    int delay = (int)(hundredths + 0.01f);
     if (delay < 2) {
         delay = 2;
     }
@@ -2469,7 +2472,7 @@ static void _pntr_app_recording_encode(pntr_app* app, pntr_app_recording_state* 
 
     recording->frames++;
 }
-#endif  // PNTR_APP_DISABLE_GIF
+#endif  // PNTR_APP_NO_GIF
 
 /**
  * Ends the recording and frees it.
@@ -2479,7 +2482,7 @@ static void _pntr_app_recording_encode(pntr_app* app, pntr_app_recording_state* 
  * @return True when the file was saved.
  */
 static bool _pntr_app_recording_end(pntr_app* app, bool save) {
-    #ifdef PNTR_APP_DISABLE_GIF
+    #ifdef PNTR_APP_NO_GIF
         (void)app;
         (void)save;
         return false;
@@ -2518,7 +2521,7 @@ static bool _pntr_app_recording_end(pntr_app* app, bool save) {
 }
 
 PNTR_APP_API bool pntr_app_start_recording(pntr_app* app, const char* fileName) {
-    #ifdef PNTR_APP_DISABLE_GIF
+    #ifdef PNTR_APP_NO_GIF
         (void)app;
         (void)fileName;
         return false;
@@ -2573,7 +2576,7 @@ PNTR_APP_API bool pntr_app_recording(pntr_app* app) {
 }
 
 PNTR_APP_API void pntr_app_record_frame(pntr_app* app) {
-    #ifdef PNTR_APP_DISABLE_GIF
+    #ifdef PNTR_APP_NO_GIF
         (void)app;
     #else
         if (app == NULL || app->recording == NULL || app->screen == NULL) {
@@ -2604,7 +2607,7 @@ PNTR_APP_API void pntr_app_record_frame(pntr_app* app) {
         recording->due += app->deltaTime;
         recording->elapsed += app->deltaTime;
         float hundredths = recording->elapsed * 100.0f;
-        if (recording->due + app->deltaTime * 0.5f < frameTime || hundredths + recording->carry < 1.5f) {
+        if (recording->due + app->deltaTime * 0.5f < frameTime || hundredths + recording->carry < 1.99f) {
             return;
         }
 

@@ -162,7 +162,7 @@ all that is needed: `PNTR_APP_FEATURE_SOUND` from `PNTR_APP_PLAY_SOUND`,
 `PNTR_APP_FEATURE_CURSOR` from `PNTR_APP_SHOW_MOUSE`.
 
 `PNTR_APP_FEATURE_RECORDING` isn't the backend's to declare. Recording lives in the core, which
-reports it unless `PNTR_APP_DISABLE_GIF` is defined. A backend that owns its own loop does have
+reports it unless `PNTR_APP_NO_GIF` is defined. A backend that owns its own loop does have
 to call `pntr_app_record_frame()` after each `update()` that returned `true`, as that is where
 the recording takes its frames.
 

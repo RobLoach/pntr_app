@@ -43,8 +43,8 @@
 
 // GIF recording keeps two copies of the screen and a few megabytes of tables in memory, which
 // is more than a microcontroller has to spare.
-#if defined(PNTR_APP_ESP32) && !defined(PNTR_APP_DISABLE_GIF)
-    #define PNTR_APP_DISABLE_GIF
+#if defined(PNTR_APP_ESP32) && !defined(PNTR_APP_NO_GIF)
+    #define PNTR_APP_NO_GIF
 #endif
 
 // Pixel Format

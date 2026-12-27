@@ -75,7 +75,7 @@ There are a few options to define as well...
 | Define | Description |
 | --- | --- |
 | `PNTR_APP_GIF_FPS` | The frames per second that `pntr_app_start_recording()` records at. Defaults to `30`, and GIFs top out at `50`. |
-| `PNTR_APP_DISABLE_GIF` | Leaves out recording, along with the GIF encoder. This is set for you on ESP32. |
+| `PNTR_APP_NO_GIF` | Leaves out recording, along with the GIF encoder. This is set for you on ESP32. |
 
 ## API
 
