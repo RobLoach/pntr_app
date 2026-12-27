@@ -28,6 +28,7 @@ typedef struct pntr_app_cli_platform {
 #pragma GCC diagnostic ignored "-Wconversion"
 #pragma GCC diagnostic ignored "-Wimplicit-function-declaration"
 #pragma GCC diagnostic ignored "-Wsign-conversion"
+#pragma GCC diagnostic ignored "-Wunused-result"
 // Keep termbox2 on one allocator. pntr has no realloc, so mixing pntr_load_memory with libc
 // realloc/free breaks as soon as an application overrides PNTR_MALLOC and PNTR_FREE.
 #define tb_malloc  malloc
