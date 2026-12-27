@@ -128,6 +128,26 @@ if(UNIX)
     set_tests_properties(pntr_app_tcl_test_stop_key PROPERTIES PASS_REGULAR_EXPRESSION "Inputs released")
 endif()
 
+# Once the application closes, the script can still check it, but asking for more frames fails, and
+# closing or exit doesn't hide an earlier failure.
+if(UNIX)
+    function(add_closed_test name input output)
+        add_test(NAME pntr_app_tcl_test_closed_${name}
+            COMMAND sh -c "printf 'stopat 1\\n${input}\\n' | $<TARGET_FILE:pntr_app_tcl_test> 2>/dev/null; echo \"exit $?\""
+            WORKING_DIRECTORY ${scripts}
+        )
+        set_tests_properties(pntr_app_tcl_test_closed_${name} PROPERTIES PASS_REGULAR_EXPRESSION "^\n${output}\n$")
+    endfunction()
+    add_closed_test(last "frame 5" "1\nexit 0")
+    add_closed_test(check "key a\\nassert {[frame 0] == 1}" "\n\nexit 0")
+    add_closed_test(check_fails "frame\\nassert {[frame 0] == 2}" "1\nerror: stdin:3: .*\nexit 1")
+    add_closed_test(frame "frame\\nframe" "1\nerror: stdin:3: the application closed\nexit 1")
+    add_closed_test(key "frame\\nkey a" "1\nerror: stdin:3: the application closed\nexit 1")
+    add_closed_test(until "until 5 {expr 0}" "error: stdin:2: the application closed\nexit 1")
+    add_closed_test(failed_before "bogus\\nframe" "error: stdin:2: invalid command name \"bogus\"\n1\nexit 1")
+    add_closed_test(exit "bogus\\nexit" "error: stdin:2: invalid command name \"bogus\"\nexit 1")
+endif()
+
 # Commands can come from stdin, each running once it's complete, and replying with a line: its
 # result, or the error, without stopping.
 if(UNIX)

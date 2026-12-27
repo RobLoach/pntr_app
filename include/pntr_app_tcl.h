@@ -26,6 +26,10 @@
  * application: each replies with exactly one line, which is its result, or "error: stdin:3: ..."
  * without stopping. Backslashes and newlines in a reply are escaped as \\ and \n, and puts goes to
  * stderr, so every line on stdout is a reply. Either way, the exit code is 1 if anything failed.
+ *
+ * When update() returns false to close the application, the commands after it still run, to check how
+ * it ended, but asking for more frames is an error, so a script that expected more of them fails.
+ *
  * The application's commands are:
  *
  * Frames
@@ -147,7 +151,8 @@
 typedef struct pntr_app_tcl_platform {
     pntr_tcl* tcl; /** The interpreter, with the screen as its image. */
     int frame; /** How many frames have run. */
-    bool stopped; /** The application closed, or the script called exit. */
+    bool closed; /** The application closed, by returning false from update(). */
+    bool stopped; /** The script called exit. */
     int exitCode; /** The exit code given to exit. */
     bool mouseHidden; /** The application hid the mouse cursor, with pntr_app_show_mouse(). */
     struct pntr_app_tcl_sound* sounds; /** The loaded sounds. */
@@ -365,23 +370,26 @@ static TCL_Result _pntr_app_tcl_stop(TCL* tcl) {
 }
 
 /**
- * Runs frames: update(), then roll the input state over now that update() has seen it.
- *
- * @return TCL_OK, or an error that stops the script when the application asks to close.
+ * Checks that the application can still run frames, for the commands that need them.
  */
-static TCL_Result _pntr_app_tcl_frames(TCL* tcl, int count) {
+static TCL_Result _pntr_app_tcl_check_open(TCL* tcl) {
+    return _pntr_app_tcl_platform(tcl)->closed ? TCL_Error(tcl, "the application closed") : TCL_OK;
+}
+
+/**
+ * Runs frames: update(), then roll the input state over now that update() has seen it. There are
+ * no more once the application closes, so that a command that closes it still finishes.
+ */
+static void _pntr_app_tcl_frames(TCL* tcl, int count) {
     pntr_app* app = _pntr_app_tcl_app(tcl);
     pntr_app_tcl_platform* platform = (pntr_app_tcl_platform*)app->platform;
-    for (int i = 0; i < count; i++) {
-        if (platform->stopped) {
-            return _pntr_app_tcl_stop(tcl);
-        }
+    for (int i = 0; i < count && !platform->closed && !platform->stopped; i++) {
         pntr_app_platform_update_delta_time(app);
         if (app->update != NULL) {
             pntr_app_update_fps(app);
             if (!app->update(app, app->screen)) {
                 // The application asked to close.
-                platform->stopped = true;
+                platform->closed = true;
             }
         }
         pntr_app_platform_render(app);
@@ -389,7 +397,6 @@ static TCL_Result _pntr_app_tcl_frames(TCL* tcl, int count) {
         _pntr_app_tcl_sounds_frame(platform);
         platform->frame++;
     }
-    return platform->stopped ? _pntr_app_tcl_stop(tcl) : TCL_OK;
 }
 
 /**
@@ -544,26 +551,23 @@ static TCL_Result _pntr_app_tcl_release(TCL* tcl, const char* device, const char
     if (strcmp(device, "key") == 0) {
         pntr_app* app = _pntr_app_tcl_app(tcl);
         _pntr_app_tcl_push_keys(app, name, false, _PNTR_APP_TCL_KEYS_MAIN);
-        TCL_Result result = _pntr_app_tcl_frames(tcl, 1);
+        _pntr_app_tcl_frames(tcl, 1);
         _pntr_app_tcl_push_keys(app, name, false, _PNTR_APP_TCL_KEYS_MODIFIERS);
-        return result;
+        return TCL_OK;
     }
     _pntr_app_tcl_push_input(tcl, device, name, gamepad, false);
-    return _pntr_app_tcl_frames(tcl, 1);
+    _pntr_app_tcl_frames(tcl, 1);
+    return TCL_OK;
 }
 
 /**
- * Presses an input and runs the frames. If the application stops before they're done, the input
- * is released, so that it isn't left held down when the application closes.
+ * Presses an input and runs the frames.
  */
 static TCL_Result _pntr_app_tcl_press(TCL* tcl, const char* device, const char* name, int gamepad, int frames) {
-    if (_pntr_app_tcl_push_input(tcl, device, name, gamepad, true) != TCL_OK) {
+    if (_pntr_app_tcl_check_open(tcl) != TCL_OK || _pntr_app_tcl_push_input(tcl, device, name, gamepad, true) != TCL_OK) {
         return TCL_ERROR;
     }
-    if (_pntr_app_tcl_frames(tcl, frames) != TCL_OK) {
-        _pntr_app_tcl_push_input(tcl, device, name, gamepad, false);
-        return TCL_ERROR;
-    }
+    _pntr_app_tcl_frames(tcl, frames);
     return TCL_OK;
 }
 
@@ -584,9 +588,10 @@ static TCL_Result _pntr_app_tcl_frame(TCL* tcl, int argc, const char* argv[], vo
     int count = 1;
     if (TCL_CheckArgs(tcl, argc, 0, 1, "frame ?count?") != TCL_OK ||
         (argc > 1 && _pntr_app_tcl_count(tcl, argv[1], "count", 0, &count) != TCL_OK) ||
-        _pntr_app_tcl_frames(tcl, count) != TCL_OK) {
+        (count > 0 && _pntr_app_tcl_check_open(tcl) != TCL_OK)) {
         return TCL_ERROR;
     }
+    _pntr_app_tcl_frames(tcl, count);
     return TCL_SetResultInt(tcl, _pntr_app_tcl_platform(tcl)->frame);
 }
 
@@ -645,20 +650,26 @@ static TCL_Result _pntr_app_tcl_until(TCL* tcl, int argc, const char* argv[], vo
     // The script passes when it succeeds without returning false, like {assert pixel 10 10 white}.
     char last[256];
     TCL_Result result = TCL_OK;
+    pntr_app_tcl_platform* platform = _pntr_app_tcl_platform(tcl);
     for (int i = 0;; i++) {
         result = TCL_Eval(tcl, argv[2]);
+        if (platform->stopped) {
+            return _pntr_app_tcl_stop(tcl);
+        }
         snprintf(last, sizeof(last), "%s", TCL_GetResult(tcl));
         int truth = 1;
         if (result == TCL_OK && (last[0] == '\0' || TCL_ParseBoolean(tcl, last, &truth) != TCL_OK || truth)) {
             return TCL_SetResult(tcl, "");
         }
 
-        if ((result == TCL_ERROR && _pntr_app_tcl_hopeless(last)) || i == frames || _pntr_app_tcl_frames(tcl, 1) != TCL_OK) {
-            if (_pntr_app_tcl_platform(tcl)->stopped) {
-                return _pntr_app_tcl_stop(tcl);
-            }
+        if ((result == TCL_ERROR && _pntr_app_tcl_hopeless(last)) || i == frames) {
             break;
         }
+        if (platform->closed) {
+            TCL_Eval(tcl, "");
+            return _pntr_app_tcl_check_open(tcl);
+        }
+        _pntr_app_tcl_frames(tcl, 1);
     }
 
     // A failed evaluation keeps the line within the script it evaluated, so clear it, for the
@@ -747,6 +758,7 @@ static TCL_Result _pntr_app_tcl_type(TCL* tcl, int argc, const char* argv[], voi
     }
     for (const char* c = argv[1]; *c != '\0'; c++) {
         _pntr_app_tcl_type_key(*c, name);
+        // Closing partway through leaves characters that the application never gets, which fails.
         if (_pntr_app_tcl_tap(tcl, "key", name, 0) != TCL_OK) {
             return TCL_ERROR;
         }
@@ -811,13 +823,9 @@ static TCL_Result _pntr_app_tcl_drag(TCL* tcl, int argc, const char* argv[], voi
     for (int i = 1; i <= frames; i++) {
         float t = (float)i / (float)frames;
         _pntr_app_tcl_push_mouse_move(app, x1 + (x2 - x1) * t, y1 + (y2 - y1) * t);
-        if (_pntr_app_tcl_frames(tcl, 1) != TCL_OK) {
-            _pntr_app_tcl_push_input(tcl, "mouse", button, 0, false);
-            return TCL_ERROR;
-        }
+        _pntr_app_tcl_frames(tcl, 1);
     }
-    _pntr_app_tcl_push_input(tcl, "mouse", button, 0, false);
-    return _pntr_app_tcl_frames(tcl, 1);
+    return _pntr_app_tcl_release(tcl, "mouse", button, 0);
 }
 
 static TCL_Result _pntr_app_tcl_mouseshown(TCL* tcl, int argc, const char* argv[], void* userdata) {
@@ -1293,8 +1301,8 @@ int main(int argc, char* argv[]) {
     pntr_app_tcl_platform* platform = (pntr_app_tcl_platform*)app.platform;
     bool succeeded = true;
     if (fileName != NULL) {
-        succeeded = pntr_tcl_eval_file(tcl, fileName);
-        if (!succeeded && !platform->stopped) {
+        succeeded = pntr_tcl_eval_file(tcl, fileName) || platform->stopped;
+        if (!succeeded) {
             fflush(stdout);
             fprintf(stderr, "%s\n", pntr_tcl_error(tcl));
         }
@@ -1303,8 +1311,8 @@ int main(int argc, char* argv[]) {
         succeeded = _pntr_app_tcl_run_stdin(tcl->tcl, platform);
     }
 
-    // Stopping, from exit or the application closing, isn't a failure.
-    int exitCode = platform->stopped ? platform->exitCode : (succeeded ? 0 : 1);
+    // exit isn't a failure on its own, but doesn't hide the ones before it.
+    int exitCode = (platform->exitCode != 0) ? platform->exitCode : (succeeded ? 0 : 1);
     pntr_app_close(&app);
     return exitCode;
 }
