@@ -480,8 +480,8 @@ void pntr_app_platform_close(pntr_app* app) {
         pntr_app_raylib_platform* platform = (pntr_app_raylib_platform*)app->platform;
         UnloadTexture(platform->screenTexture);
 
-        // Clean up any remaining sounds.
-        for (int i = 0; i < platform->soundCount; i++) {
+        // Clean up any remaining sounds, last first, as unloading one removes it from the array.
+        for (int i = platform->soundCount - 1; i >= 0; i--) {
             pntr_unload_sound((pntr_sound*)platform->sounds[i]);
         }
         MemFree(platform->sounds);
