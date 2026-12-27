@@ -8,6 +8,8 @@
 #include <stdlib.h> // exit
 #include <string.h> // strcmp
 
+#include "pntr_app_test_gif.h"
+
 #define ASSERT(condition)                                                                   \
     do {                                                                                    \
         if (!(condition)) {                                                                 \
@@ -206,6 +208,29 @@ static TCL_Result show_mouse(TCL* tcl, int argc, const char* argv[], void* userd
     return TCL_SetResultInt(tcl, pntr_app_show_mouse(pntr_tcl_get(tcl)->userData, atoi(argv[1]) != 0) ? 1 : 0);
 }
 
+/**
+ * gif file: what a recording has, as "width height frames hundredths", where the hundredths of
+ * a second are how long it plays for.
+ */
+static TCL_Result gif(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    (void)userdata;
+    if (argc != 2) {
+        return TCL_WrongArgs(tcl, "gif file");
+    }
+    unsigned int size = 0;
+    unsigned char* data = pntr_load_file(argv[1], &size);
+    int width, height, count, hundredths, shortest;
+    pntr_color color;
+    bool parsed = ParseGif(data, size, &width, &height, &count, &hundredths, &shortest, &color);
+    pntr_unload_file(data);
+    if (!parsed) {
+        return TCL_Error(tcl, "\"%s\" isn't a GIF", argv[1]);
+    }
+    char result[64];
+    snprintf(result, sizeof(result), "%d %d %d %d", width, height, count, hundredths);
+    return TCL_SetResult(tcl, result);
+}
+
 static bool Init(pntr_app* app) {
     pntr_tcl* tcl = pntr_app_tcl(app);
     ASSERT(tcl != NULL);
@@ -214,6 +239,7 @@ static bool Init(pntr_app* app) {
     ASSERT(TCL_CreateCommand(tcl->tcl, "beep", beep, NULL, NULL) == TCL_OK);
     ASSERT(TCL_CreateCommand(tcl->tcl, "hush", hush, NULL, NULL) == TCL_OK);
     ASSERT(TCL_CreateCommand(tcl->tcl, "showmouse", show_mouse, NULL, NULL) == TCL_OK);
+    ASSERT(TCL_CreateCommand(tcl->tcl, "gif", gif, NULL, NULL) == TCL_OK);
     ASSERT(pntr_app_has_feature(app, PNTR_APP_FEATURE_CURSOR));
 
     // The platform takes the data, which it doesn't need to play the sound.
@@ -250,8 +276,9 @@ static void Close(pntr_app* app) {
     }
 
     // frame 3, key a, key shift+down, type "Hi 2", click, gamepad, frame, frame, hold key,
-    // hold gamepad, drag, until, seconds 0.5 at 60 fps, seconds 1 at 30 fps, frame, record, sound, key alt, hold key ctrl+alt, source
-    ASSERT(frames == 3 + 2 + 2 + 4 * 2 + 2 + 2 + 1 + 1 + 6 + 4 + 6 + 4 + 30 + 30 + 1 + 3 + 4 + 2 + 4 + 2);
+    // hold gamepad, drag, until, seconds 0.5 at 60 fps, seconds 1 at 30 fps, frame, record, record to a GIF,
+    // recordstart, sound, key alt, hold key ctrl+alt, source
+    ASSERT(frames == 3 + 2 + 2 + 4 * 2 + 2 + 2 + 1 + 1 + 6 + 4 + 6 + 4 + 30 + 30 + 1 + 3 + 6 + 3 + 4 + 2 + 4 + 2);
     ASSERT(strcmp(typed, "aHi 2bc") == 0); // key a, type Hi 2, keydown b, hold key c
     ASSERT(shiftDownCount == 1);
     ASSERT(shiftDownReleasedCount == 1); // Down is released while shift is still held, like a keyboard does.

@@ -75,7 +75,8 @@ There are a few options to define as well...
 | Define | Description |
 | --- | --- |
 | `PNTR_APP_GIF_FPS` | The frames per second that `pntr_app_start_recording()` records at. Defaults to `30`, and GIFs top out at `50`. |
-| `PNTR_APP_NO_GIF` | Leaves out recording, along with the GIF encoder. This is set for you on ESP32. |
+| `PNTR_APP_NO_GIF` | Leaves out recording, along with the GIF encoder. This is set for you on libretro and ESP32. |
+| `PNTR_APP_ENABLE_GIF` | Brings recording back on libretro and ESP32. |
 
 ## API
 
@@ -172,31 +173,45 @@ cmake --build build
 
 ### TCL
 
-Define `PNTR_APP_TCL` to run without a window, driven by a [Tcl](https://www.tcl-lang.org/) script, for tests and screenshots. It needs [pntr_tcl](https://github.com/RobLoach/pntr_tcl) on the include path. [pntr_app_tcl.h](include/pntr_app_tcl.h) describes the commands.
+Define `PNTR_APP_TCL` to run without a window, driven by a [Tcl](https://www.tcl-lang.org/) script, for tests, screenshots and GIFs. It needs [pntr_tcl](https://github.com/RobLoach/pntr_tcl) on the include path. [pntr_app_tcl.h](include/pntr_app_tcl.h) describes the commands.
 
 ``` tcl
 # hello.tcl: pntr_app_tcl hello.tcl
 proc init {} {
     size 160 80
-    set ::x 0
 }
 
+# A face that keeps its eyes on the mouse, and is startled when it gets close.
 proc update {} {
-    global x
-    incr x
+    lassign [mouse] mouseX mouseY
     clear skyblue
-    fillcircle $x 40 24 gold
-    fillcircle [expr {$x - 8}] 34 3 black
-    fillcircle [expr {$x + 8}] 34 3 black
-    arc $x 40 13 25 155 black 2
-    text 76 36 black "Hello!"
+    fillcircle 80 42 30 gold
+    foreach x {68 92} {
+        set angle [expr {atan2($mouseY - 34, $mouseX - $x)}]
+        fillcircle $x 34 8 white
+        fillcircle [expr {round($x + 4 * cos($angle))}] [expr {round(34 + 4 * sin($angle))}] 4 black
+    }
+    if {hypot($mouseX - 80, $mouseY - 42) < 30} {
+        fillcircle 80 56 5 black
+    } else {
+        arc 80 44 18 25 155 black 2
+    }
+    text 4 4 black "Hello!"
+    cursor
 }
 
-frame 40
-screenshot hello.png
+# Move the mouse in a figure eight, and record it as a GIF that loops.
+fps 30
+recordstart hello.gif
+for {set i 0} {$i < 60} {incr i} {
+    set angle [expr {$i * acos(-1) / 30}]
+    mouse [expr {round(80 + 70 * sin($angle))}] [expr {round(40 + 30 * sin(2 * $angle))}]
+    frame
+}
+recordstop
 ```
 
-![hello.png](example/hello.png)
+![hello.gif](example/hello.gif)
 
 ### ESP32
 

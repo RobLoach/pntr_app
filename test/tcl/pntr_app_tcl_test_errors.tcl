@@ -28,3 +28,11 @@ check {seconds 1000000}
 check {type "a!?"}
 puts [typed]
 puts [frame 0]
+
+# Recording: only to a .gif, one at a time, and there has to be one to stop.
+check {recordstop}
+check {recordstart pntr_app_tcl_test_errors.png}
+check {recordstart}
+recordstart pntr_app_tcl_test_errors.gif
+check {recordstart pntr_app_tcl_test_errors.gif}
+recordstop

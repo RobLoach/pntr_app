@@ -41,9 +41,10 @@
     #endif
 #endif
 
-// GIF recording keeps two copies of the screen and a few megabytes of tables in memory, which
-// is more than a microcontroller has to spare.
-#if defined(PNTR_APP_ESP32) && !defined(PNTR_APP_NO_GIF)
+// GIF recording is left out by default where it's not much use. It keeps two copies of the
+// screen and a few megabytes of tables in memory, which is more than a microcontroller has to
+// spare, and libretro frontends record for themselves. PNTR_APP_ENABLE_GIF brings it back.
+#if (defined(PNTR_APP_ESP32) || defined(PNTR_APP_LIBRETRO)) && !defined(PNTR_APP_ENABLE_GIF) && !defined(PNTR_APP_NO_GIF)
     #define PNTR_APP_NO_GIF
 #endif
 
