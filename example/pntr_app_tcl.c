@@ -46,28 +46,22 @@ static void Fail(pntr_app* app) {
  * @return False if it returned false, or failed, which stops the script.
  */
 static bool Call(pntr_app* app, int argc, const char* argv[]) {
-    TCL* tcl = pntr_app_tcl(app)->tcl;
+    pntr_tcl* tcl = pntr_app_tcl(app);
     const char* exists[] = {"info", "commands", argv[0]};
-    if (TCL_Call(tcl, 3, exists) == TCL_OK && TCL_GetResult(tcl)[0] == '\0') {
+    if (pntr_tcl_call(tcl, 3, exists) && pntr_tcl_error(tcl)[0] == '\0') {
         return true;
     }
 
-    bool result = true;
-    if (TCL_Call(tcl, argc, argv) == TCL_OK) {
-        // Only the word, as a procedure returns what its last command did, which could be 0.
-        result = strcmp(TCL_GetResult(tcl), "false") != 0;
+    // Calling exit isn't an error to log.
+    pntr_app_tcl_platform* platform = (pntr_app_tcl_platform*)app->platform;
+    if (!pntr_tcl_call(tcl, argc, argv) && !platform->stopped) {
+        PNTR_APP_LOG(PNTR_APP_LOG_ERROR, pntr_tcl_error(tcl));
+        Fail(app);
     }
-    else {
-        result = false;
-        // Calling exit isn't an error to print.
-        if (!((pntr_app_tcl_platform*)app->platform)->stopped) {
-            char error[512];
-            TCL_FormatError(tcl, error, sizeof(error));
-            fprintf(stderr, "%s\n", error);
-            Fail(app);
-        }
-    }
-    TCL_SetResult(tcl, "");
+
+    // Only the word, as a procedure returns what its last command did, which could be 0.
+    bool result = !platform->stopped && strcmp(pntr_tcl_error(tcl), "false") != 0;
+    TCL_SetResult(tcl->tcl, "");
     return result;
 }
 

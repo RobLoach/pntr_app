@@ -202,6 +202,11 @@ if (TARGET pntr_app_tcl)
     add_test(NAME pntr_app_tcl_close COMMAND pntr_app_tcl ${CMAKE_CURRENT_BINARY_DIR}/close.tcl)
     set_tests_properties(pntr_app_tcl_close PROPERTIES WILL_FAIL TRUE)
 
+    # An error in update is logged whole too, and a script's extension can be in any case.
+    file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/LONG.TCL "proc update {} {error \"100% done, %s [string repeat abcdefghij 90]!\"}\nframe\n")
+    add_test(NAME pntr_app_tcl_long_error COMMAND pntr_app_tcl LONG.TCL WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+    set_tests_properties(pntr_app_tcl_long_error PROPERTIES PASS_REGULAR_EXPRESSION "LONG.TCL:1: 100% done, %s (abcdefghij)+!\n")
+
     # exit in the script's update stops the script that ran the frame, from a file or stdin.
     if(UNIX)
         file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/exit_update.tcl "proc update {} {exit 4}\ncatch {frame}\nputs reached\n")

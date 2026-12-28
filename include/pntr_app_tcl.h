@@ -1039,9 +1039,7 @@ static TCL_Result _pntr_app_tcl_recordstart(TCL* tcl, int argc, const char* argv
     if (pntr_app_recording(app)) {
         return TCL_Error(tcl, "already recording");
     }
-    size_t length = PNTR_APP_TCL_STRLEN(argv[1]);
-    const char* extension = argv[1] + ((length < 4) ? 0 : length - 4);
-    if (length < 4 || extension[0] != '.' || (extension[1] | 0x20) != 'g' || (extension[2] | 0x20) != 'i' || (extension[3] | 0x20) != 'f') {
+    if (!pntr_tcl_has_extension(argv[1], ".gif")) {
         return TCL_Error(tcl, "can't record to \"%s\", use a .gif", argv[1]);
     }
     char* path = pntr_tcl_path(pntr_tcl_get(tcl), argv[1]);
@@ -1274,14 +1272,6 @@ static void _pntr_app_tcl_puts_stderr(TCL* tcl, const char* text, size_t length,
 }
 
 /**
- * Whether an argument is a script, like "steps.tcl".
- */
-static bool _pntr_app_tcl_is_script(const char* argument) {
-    size_t length = PNTR_APP_TCL_STRLEN(argument);
-    return argument[0] != '-' && length > 4 && PNTR_TCL_STRCMP(argument + length - 4, ".tcl") == 0;
-}
-
-/**
  * The main entry point of the application, which runs the script.
  *
  * @see PNTR_APP_MAIN
@@ -1293,7 +1283,7 @@ int main(int argc, char* argv[]) {
     int scriptArgc = 0;
     char** scriptArgv = argv + argc;
     for (int i = 1; i < argc; i++) {
-        bool script = fileName == NULL && _pntr_app_tcl_is_script(argv[i]);
+        bool script = fileName == NULL && argv[i][0] != '-' && pntr_tcl_has_extension(argv[i], ".tcl");
         if (script || PNTR_TCL_STRCMP(argv[i], "--") == 0) {
             // The rest are the script's, so the application's arguments end here.
             int first = i + 1;
