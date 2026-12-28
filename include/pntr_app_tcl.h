@@ -1343,7 +1343,8 @@ int main(int argc, char* argv[]) {
     if (fileName != NULL) {
         succeeded = pntr_tcl_eval_file(tcl, fileName);
         if (!succeeded) {
-            pntr_app_log(PNTR_APP_LOG_ERROR, pntr_tcl_error(tcl));
+            // Not pntr_app_log(), which could format the message, and cut it short.
+            PNTR_APP_LOG(PNTR_APP_LOG_ERROR, pntr_tcl_error(tcl));
         }
     }
     else {
