@@ -33,12 +33,10 @@
  * Stops the script, with a failure, unless it already stopped itself with exit.
  */
 static void Fail(pntr_app* app) {
-    if (!((pntr_app_tcl_platform*)app->platform)->stopped) {
-        // The script may have run all the commands it can, which would leave none for exit.
-        TCL* tcl = pntr_app_tcl(app)->tcl;
-        TCL_SetCommandLimit(tcl, 0);
-        const char* stop[] = {"exit", "1"};
-        TCL_Call(tcl, 2, stop);
+    pntr_app_tcl_platform* platform = (pntr_app_tcl_platform*)app->platform;
+    if (!platform->stopped) {
+        platform->stopped = true;
+        platform->exitCode = 1;
     }
 }
 

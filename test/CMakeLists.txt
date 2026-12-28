@@ -205,6 +205,15 @@ if (TARGET pntr_app_tcl)
             WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
         )
         set_tests_properties(pntr_app_tcl_exit_update PROPERTIES PASS_REGULAR_EXPRESSION "^exit 4\n\nexit 4\n$")
+
+        # An error in update stops the script too, even when it's caught, or it ran out of commands.
+        file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/fail_update.tcl "proc update {} {nope}\ncatch {frame}\nputs reached\n")
+        file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/fail_limit.tcl "proc update {} {while 1 {}}\ncatch {frame}\nputs reached\n")
+        add_test(NAME pntr_app_tcl_fail_update
+            COMMAND sh -c "$<TARGET_FILE:pntr_app_tcl> fail_update.tcl 2>&1; echo \"exit $?\"; $<TARGET_FILE:pntr_app_tcl> --limit=100 fail_limit.tcl 2>&1; echo \"exit $?\""
+            WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+        )
+        set_tests_properties(pntr_app_tcl_fail_update PROPERTIES PASS_REGULAR_EXPRESSION "^fail_update.tcl:1: invalid command name \"nope\"\nexit 1\nfail_limit.tcl:1: command count limit exceeded\nexit 1\n$")
     endif()
 
     set(hello ${CMAKE_CURRENT_BINARY_DIR}/hello)
