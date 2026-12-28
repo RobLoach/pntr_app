@@ -30,6 +30,8 @@
  * When update() returns false to close the application, the commands after it still run, to check how
  * it ended, but asking for more frames is an error, so a script that expected more of them fails.
  *
+ * The application draws on the same screen, so a script's clip also applies to update(), until {clip none}.
+ *
  * The application's commands are:
  *
  * Frames
