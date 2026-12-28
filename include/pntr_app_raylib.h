@@ -40,11 +40,32 @@ typedef struct pntr_sound_raylib {
     struct pntr_app_raylib_platform* platform; // Where the sound is tracked.
 } pntr_sound_raylib;
 
+/**
+ * Internal structure for a raw raylib audio stream.
+ *
+ * raylib's AudioStream is refilled one whole sub-buffer at a time, so samples wait in pending
+ * until there's enough of them to fill the next one.
+ *
+ * @internal
+ */
+typedef struct pntr_audio_stream_raylib {
+    AudioStream stream;
+    int sampleRate;
+    int channels;
+    int subBufferFrames;
+    int16_t* pending;
+    int pendingFrames;
+    int pendingCapacity;
+    struct pntr_app_raylib_platform* platform; // Where the stream is tracked.
+    struct pntr_audio_stream_raylib* next;
+} pntr_audio_stream_raylib;
+
 typedef struct pntr_app_raylib_platform {
     Texture screenTexture;
     pntr_sound_raylib** sounds;
     int soundCount;
     int soundCapacity;
+    pntr_audio_stream_raylib* audioStreams;
 } pntr_app_raylib_platform;
 
 void pntr_app_raylib_set_icon(pntr_app* app, pntr_image* icon);
@@ -54,6 +75,8 @@ void pntr_app_raylib_set_icon(pntr_app* app, pntr_image* icon);
 #if defined(PNTR_APP_IMPLEMENTATION) && !defined(PNTR_APP_HEADER_ONLY)
 #ifndef PNTR_APP_RAYLIB_IMPLEMENTATION_ONCE
 #define PNTR_APP_RAYLIB_IMPLEMENTATION_ONCE
+
+#include <string.h> // memmove
 
 #ifndef PNTR_LOAD_FILE
     #define PNTR_LOAD_FILE pntr_app_raylib_load_file
@@ -389,6 +412,19 @@ bool pntr_app_platform_events(pntr_app* app) {
 }
 
 /**
+ * Hands raylib whole sub-buffers from the stream's pending samples as they free up.
+ *
+ * @internal
+ */
+static void pntr_app_raylib_feed_audio_stream(pntr_audio_stream_raylib* audio) {
+    while (audio->pendingFrames >= audio->subBufferFrames && IsAudioStreamProcessed(audio->stream)) {
+        UpdateAudioStream(audio->stream, audio->pending, audio->subBufferFrames);
+        audio->pendingFrames -= audio->subBufferFrames;
+        memmove(audio->pending, audio->pending + audio->subBufferFrames * audio->channels, sizeof(int16_t) * (size_t)(audio->pendingFrames * audio->channels));
+    }
+}
+
+/**
  * Pushes the given image to the screen.
  */
 bool pntr_app_platform_render(pntr_app* app) {
@@ -432,6 +468,11 @@ bool pntr_app_platform_render(pntr_app* app) {
         }
     }
 
+    // Keep the audio streams fed between updates.
+    for (pntr_audio_stream_raylib* stream = ((pntr_app_raylib_platform*)app->platform)->audioStreams; stream != NULL; stream = stream->next) {
+        pntr_app_raylib_feed_audio_stream(stream);
+    }
+
     return !WindowShouldClose();
 }
 
@@ -461,6 +502,7 @@ bool pntr_app_platform_init(pntr_app* app) {
     platform->sounds = NULL;
     platform->soundCount = 0;
     platform->soundCapacity = 0;
+    platform->audioStreams = NULL;
 
     // Random Number Generator
     // GetRandomValue() takes ints, so the seed is built out of two calls rather than asking for
@@ -485,6 +527,11 @@ void pntr_app_platform_close(pntr_app* app) {
             pntr_unload_sound((pntr_sound*)platform->sounds[i]);
         }
         MemFree(platform->sounds);
+
+        // Clean up any remaining audio streams.
+        while (platform->audioStreams != NULL) {
+            pntr_unload_audio_stream((pntr_audio_stream*)platform->audioStreams);
+        }
 
         pntr_unload_memory(app->platform);
     }
@@ -625,6 +672,101 @@ void pntr_app_raylib_set_volume(pntr_sound* sound, float volume) {
 
     pntr_sound_raylib* audio = (pntr_sound_raylib*)sound;
     SetSoundVolume(audio->sound, volume);
+}
+#endif
+
+#ifndef PNTR_APP_LOAD_AUDIO_STREAM
+#define PNTR_APP_LOAD_AUDIO_STREAM pntr_app_raylib_load_audio_stream
+pntr_audio_stream* pntr_app_raylib_load_audio_stream(pntr_app* app, int sampleRate, int channels) {
+    if (app->platform == NULL || !IsAudioDeviceReady()) {
+        return NULL;
+    }
+
+    pntr_audio_stream_raylib* output = (pntr_audio_stream_raylib*)pntr_load_memory(sizeof(pntr_audio_stream_raylib));
+    if (output == NULL) {
+        return NULL;
+    }
+
+    // A 30th of a second per sub-buffer, so a stream fed once a frame never runs dry.
+    output->sampleRate = sampleRate;
+    output->channels = channels;
+    output->subBufferFrames = sampleRate / 30;
+    if (output->subBufferFrames < 256) {
+        output->subBufferFrames = 256;
+    }
+
+    // Drop anything beyond the maximum latency, to keep it down.
+    output->pendingCapacity = (int)((float)sampleRate * PNTR_APP_AUDIO_STREAM_MAX_LATENCY);
+    if (output->pendingCapacity < output->subBufferFrames * 2) {
+        output->pendingCapacity = output->subBufferFrames * 2;
+    }
+    output->pendingFrames = 0;
+    output->pending = (int16_t*)pntr_load_memory(sizeof(int16_t) * (size_t)(output->pendingCapacity * channels));
+    if (output->pending == NULL) {
+        pntr_unload_memory(output);
+        return NULL;
+    }
+
+    SetAudioStreamBufferSizeDefault(output->subBufferFrames);
+    output->stream = LoadAudioStream((unsigned int)sampleRate, 16, (unsigned int)channels);
+    SetAudioStreamBufferSizeDefault(0);
+    if (!IsAudioStreamValid(output->stream)) {
+        pntr_unload_memory(output->pending);
+        pntr_unload_memory(output);
+        return NULL;
+    }
+
+    PlayAudioStream(output->stream);
+
+    // Keep track of the stream, so that it's fed every frame.
+    output->platform = (pntr_app_raylib_platform*)app->platform;
+    output->next = output->platform->audioStreams;
+    output->platform->audioStreams = output;
+
+    return (pntr_audio_stream*)output;
+}
+#endif
+
+#ifndef PNTR_APP_UPDATE_AUDIO_STREAM
+#define PNTR_APP_UPDATE_AUDIO_STREAM pntr_app_raylib_update_audio_stream
+bool pntr_app_raylib_update_audio_stream(pntr_audio_stream* stream, const int16_t* samples, int frameCount) {
+    pntr_audio_stream_raylib* audio = (pntr_audio_stream_raylib*)stream;
+
+    // Queue what fits.
+    int frames = audio->pendingCapacity - audio->pendingFrames;
+    if (frames > frameCount) {
+        frames = frameCount;
+    }
+    pntr_memory_copy(audio->pending + audio->pendingFrames * audio->channels, (void*)samples, sizeof(int16_t) * (size_t)(frames * audio->channels));
+    audio->pendingFrames += frames;
+
+    pntr_app_raylib_feed_audio_stream(audio);
+
+    // Nudge the playback speed to keep the queue from drifting. raylib is playing about one sub-buffer on top of what's pending.
+    float queued = (float)(audio->pendingFrames + audio->subBufferFrames) / (float)audio->sampleRate;
+    SetAudioStreamPitch(audio->stream, pntr_app_audio_stream_ratio(queued));
+
+    return frames == frameCount;
+}
+#endif
+
+#ifndef PNTR_APP_UNLOAD_AUDIO_STREAM
+#define PNTR_APP_UNLOAD_AUDIO_STREAM pntr_app_raylib_unload_audio_stream
+void pntr_app_raylib_unload_audio_stream(pntr_audio_stream* stream) {
+    pntr_audio_stream_raylib* audio = (pntr_audio_stream_raylib*)stream;
+
+    // Remove it from the tracked streams.
+    pntr_audio_stream_raylib** link = &audio->platform->audioStreams;
+    while (*link != NULL && *link != audio) {
+        link = &(*link)->next;
+    }
+    if (*link != NULL) {
+        *link = audio->next;
+    }
+
+    UnloadAudioStream(audio->stream);
+    pntr_unload_memory(audio->pending);
+    pntr_unload_memory(audio);
 }
 #endif
 
