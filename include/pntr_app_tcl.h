@@ -183,8 +183,8 @@ PNTR_APP_API pntr_tcl* pntr_app_tcl(pntr_app* app);
 #ifndef PNTR_APP_TCL_IMPLEMENTATION_ONCE
 #define PNTR_APP_TCL_IMPLEMENTATION_ONCE
 
-#include <stdio.h> // fgets(), printf()
-#include <stdlib.h> // strtol(), malloc()
+#include <stdio.h> // fprintf(), snprintf()
+#include <stdlib.h> // strtol()
 #include <string.h> // strcmp(), strncmp(), memcpy()
 
 bool pntr_app_platform_events(pntr_app* app) {
@@ -366,14 +366,28 @@ static pntr_app_tcl_platform* _pntr_app_tcl_platform(TCL* tcl) {
 }
 
 /**
- * Stops the script, with an error that main() knows isn't a failure. The command limit goes down
- * to one, so that the script can't catch being stopped and carry on: MicroTCL's command limit
- * stops it at the next command, which catch can't catch.
+ * Stops the script, which it can't catch, and which isn't a failure. Every command checks for it, as it
+ * could be called from within one, like by an update() that evaluates some of the script.
  */
 static TCL_Result _pntr_app_tcl_stop(TCL* tcl) {
     _pntr_app_tcl_platform(tcl)->stopped = true;
-    TCL_SetCommandLimit(tcl, 1);
-    return TCL_Error(tcl, "the application stopped");
+    return TCL_Stop(tcl);
+}
+
+/**
+ * A command that the platform adds.
+ */
+typedef struct _pntr_app_tcl_command {
+    const char* name; /** What scripts call it. */
+    TCL_CommandFunc func; /** The function that runs it. */
+} _pntr_app_tcl_command;
+
+/**
+ * Runs a command, given as the userdata, and stops the script if it was stopped while it ran.
+ */
+static TCL_Result _pntr_app_tcl_run(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    TCL_Result result = ((const _pntr_app_tcl_command*)userdata)->func(tcl, argc, argv, NULL);
+    return _pntr_app_tcl_platform(tcl)->stopped ? TCL_Stop(tcl) : result;
 }
 
 /**
@@ -615,30 +629,14 @@ static TCL_Result _pntr_app_tcl_fps(TCL* tcl, int argc, const char* argv[], void
     return TCL_SetResultInt(tcl, app->fps);
 }
 
-static TCL_Result _pntr_app_tcl_size(TCL* tcl, int argc, const char* argv[], void* userdata) {
-    (void)userdata;
-    pntr_app* app = _pntr_app_tcl_app(tcl);
-    int width = 0;
-    int height = 0;
-    pntr_color fill = PNTR_BLANK;
-    if (argc > 1 && (TCL_CheckArgs(tcl, argc, 2, 3, "size ?width height ?color??") != TCL_OK ||
-        _pntr_app_tcl_count(tcl, argv[1], "width", 1, &width) != TCL_OK ||
-        _pntr_app_tcl_count(tcl, argv[2], "height", 1, &height) != TCL_OK ||
-        (argc > 3 && pntr_tcl_get_color(tcl, argv[3], &fill) != TCL_OK))) {
-        return TCL_ERROR;
-    }
-
-    // Not pntr_app_set_size(), which scales the screen's pixels. Like pntr_tcl's size, this keeps
-    // them at the top left, resizing the canvas in place, so the image the script draws on stays
-    // valid. The platform is still asked first, as pntr_app_set_size() does.
-    if (argc > 1) {
-        if (!pntr_app_platform_set_size(app, width, height) || !pntr_image_resize_canvas(app->screen, width, height, 0, 0, fill)) {
-            return TCL_Error(tcl, "couldn't resize to %dx%d", width, height);
-        }
-        app->width = app->screen->width;
-        app->height = app->screen->height;
-    }
-    return TCL_SetResultFormat(tcl, "%d %d", app->screen->width, app->screen->height);
+/**
+ * Keeps the application's size the same as the screen's, after size, scale, rotate or crop. Not
+ * pntr_app_set_size(), which scales the screen's pixels.
+ */
+static void _pntr_app_tcl_resized(pntr_tcl* tcl) {
+    pntr_app* app = _pntr_app_tcl_app(tcl->tcl);
+    app->width = app->screen->width;
+    app->height = app->screen->height;
 }
 
 /**
@@ -661,8 +659,8 @@ static TCL_Result _pntr_app_tcl_until(TCL* tcl, int argc, const char* argv[], vo
     pntr_app_tcl_platform* platform = _pntr_app_tcl_platform(tcl);
     for (int i = 0;; i++) {
         result = TCL_Eval(tcl, argv[2]);
-        if (platform->stopped) {
-            return _pntr_app_tcl_stop(tcl);
+        if (result == TCL_STOP) {
+            return result;
         }
         snprintf(last, sizeof(last), "%s", TCL_GetResult(tcl));
         int truth = 1;
@@ -926,40 +924,12 @@ static TCL_Result _pntr_app_tcl_hold(TCL* tcl, int argc, const char* argv[], voi
 // Events
 
 /**
- * The path of a file, which is relative to the script, like pntr_tcl's own files are, or to the
- * working directory for commands from stdin.
- *
- * @return The path, to free with pntr_unload_memory(), or NULL without the memory for it.
- */
-static char* _pntr_app_tcl_path(TCL* tcl, const char* file) {
-    const char* script = pntr_tcl_get(tcl)->fileName;
-    size_t directory = 0;
-    if (script != NULL && file[0] != '/' && file[0] != '\\' && !(file[0] != '\0' && file[1] == ':')) {
-        for (size_t i = 0; script[i] != '\0'; i++) {
-            if (script[i] == '/' || script[i] == '\\') {
-                directory = i + 1;
-            }
-        }
-    }
-    size_t size = strlen(file) + 1;
-    char* path = (char*)pntr_load_memory(directory + size);
-    if (path == NULL) {
-        return NULL;
-    }
-    if (directory > 0) {
-        memcpy(path, script, directory);
-    }
-    memcpy(path + directory, file, size);
-    return path;
-}
-
-/**
  * Processes an event for a file, which is relative to the script.
  *
  * @return False if the file couldn't be saved or loaded.
  */
 static bool _pntr_app_tcl_file_event(TCL* tcl, pntr_app_event_type type, const char* file) {
-    char* path = _pntr_app_tcl_path(tcl, file);
+    char* path = pntr_tcl_path(pntr_tcl_get(tcl), file);
     if (path == NULL) {
         return false;
     }
@@ -1030,7 +1000,7 @@ static TCL_Result _pntr_app_tcl_recordstart(TCL* tcl, int argc, const char* argv
     if (length < 4 || extension[0] != '.' || (extension[1] | 0x20) != 'g' || (extension[2] | 0x20) != 'i' || (extension[3] | 0x20) != 'f') {
         return TCL_Error(tcl, "can't record to \"%s\", use a .gif", argv[1]);
     }
-    char* path = _pntr_app_tcl_path(tcl, argv[1]);
+    char* path = pntr_tcl_path(pntr_tcl_get(tcl), argv[1]);
     bool started = path != NULL && pntr_app_start_recording(app, path);
     pntr_unload_memory(path);
     return started ? TCL_OK : TCL_Error(tcl, "couldn't record to \"%s\"", argv[1]);
@@ -1149,18 +1119,15 @@ bool pntr_app_platform_init(pntr_app* app) {
         return false;
     }
     tcl->userData = app;
+    tcl->resized = _pntr_app_tcl_resized;
     platform->tcl = tcl;
     app->platform = platform;
 
-    static const struct {
-        const char* name;
-        TCL_CommandFunc func;
-    } commands[] = {
+    static const _pntr_app_tcl_command commands[] = {
         // Frames
         {"frame", _pntr_app_tcl_frame},
         {"fps", _pntr_app_tcl_fps},
         {"until", _pntr_app_tcl_until},
-        {"size", _pntr_app_tcl_size},
         {"exit", _pntr_app_tcl_exit},
         {"recordstart", _pntr_app_tcl_recordstart},
         {"recordstop", _pntr_app_tcl_recordstop},
@@ -1204,7 +1171,7 @@ bool pntr_app_platform_init(pntr_app* app) {
     };
     bool created = true;
     for (size_t i = 0; i < sizeof(commands) / sizeof(commands[0]); i++) {
-        created &= TCL_CreateCommand(tcl->tcl, commands[i].name, commands[i].func, NULL, NULL) == TCL_OK;
+        created &= TCL_CreateCommand(tcl->tcl, commands[i].name, _pntr_app_tcl_run, (void*)&commands[i], NULL) == TCL_OK;
     }
 
     // seconds and record, in Tcl.
@@ -1260,104 +1227,6 @@ static void _pntr_app_tcl_puts_stderr(TCL* tcl, const char* text, size_t length,
     (void)tcl;
     (void)userdata;
     fwrite(text, 1, length, stderr);
-}
-
-/**
- * Writes a reply on its own line, with backslashes, newlines and carriage returns escaped, so
- * that a reply is always one line.
- */
-static void _pntr_app_tcl_reply(const char* text) {
-    for (const char* c = text; *c != '\0'; c++) {
-        switch (*c) {
-            case '\\': fputs("\\\\", stdout); break;
-            case '\n': fputs("\\n", stdout); break;
-            case '\r': fputs("\\r", stdout); break;
-            default: putchar(*c); break;
-        }
-    }
-    putchar('\n');
-}
-
-/**
- * Runs the commands from stdin, each once it's complete, so that another program can drive the
- * application. Each command replies with one line on stdout: its result, which can be empty, or
- * "error: stdin:3: ..." when it fails, which doesn't stop the commands after it. puts goes to
- * stderr, so that it can't be mistaken for a reply.
- *
- * @return False if any command failed.
- */
-static bool _pntr_app_tcl_run_stdin(TCL* tcl, pntr_app_tcl_platform* platform) {
-    bool succeeded = true;
-    char line[4096];
-    size_t length = 0;
-    size_t capacity = 4096;
-    char* command = (char*)malloc(capacity);
-    if (command == NULL) {
-        return false;
-    }
-    command[0] = '\0';
-    TCL_SetOutput(tcl, _pntr_app_tcl_puts_stderr, NULL);
-    int lines = 0;
-    int start = 1;
-    bool ended = false;
-    while (!platform->stopped && !ended) {
-        // A command that's unfinished when the input ends still runs, to fail with what it's missing.
-        ended = fgets(line, sizeof(line), stdin) == NULL;
-        if (ended && length == 0) {
-            break;
-        }
-        size_t lineLength = ended ? 0 : strlen(line);
-        if (length + lineLength + 1 > capacity) {
-            capacity = (length + lineLength + 1) * 2;
-            char* grown = (char*)realloc(command, capacity);
-            if (grown == NULL) {
-                succeeded = false;
-                break;
-            }
-            command = grown;
-        }
-        memcpy(command + length, line, lineLength);
-        length += lineLength;
-        command[length] = '\0';
-
-        // A line longer than the buffer comes in pieces, so it's only counted, and run, once it ends.
-        if (lineLength == sizeof(line) - 1 && line[lineLength - 1] != '\n') {
-            continue;
-        }
-        lines++;
-        if (!ended && !pntr_tcl_is_complete(command)) {
-            continue;
-        }
-
-        // Each command is named by the line it starts on, so an error says where it is in stdin, even
-        // from a procedure defined by an earlier command. One in a sourced file says where it is in that.
-        char name[32];
-        snprintf(name, sizeof(name), "stdin:%d", start);
-        if (TCL_EvalNamed(tcl, command, name) == TCL_OK) {
-            _pntr_app_tcl_reply(TCL_GetResult(tcl));
-        }
-        else if (!platform->stopped) {
-            succeeded = false;
-            int errorLine = TCL_GetErrorLine(tcl);
-            const char* errorName = TCL_GetErrorName(tcl);
-            if (errorLine <= 0 || errorName[0] == '\0') {
-                printf("error: stdin:%d: ", start);
-            }
-            else if (strncmp(errorName, "stdin:", 6) == 0) {
-                printf("error: stdin:%ld: ", strtol(errorName + 6, NULL, 10) + errorLine - 1);
-            }
-            else {
-                printf("error: %s:%d: ", errorName, errorLine);
-            }
-            _pntr_app_tcl_reply(TCL_GetResult(tcl));
-        }
-        fflush(stdout);
-        length = 0;
-        command[0] = '\0';
-        start = lines + 1;
-    }
-    free(command);
-    return succeeded;
 }
 
 /**
@@ -1419,29 +1288,27 @@ int main(int argc, char* argv[]) {
     TCL_SetCommandLimit(tcl->tcl, (int)limit);
 
     // argv0, argv and argc, like Tcl's tclsh.
-    char* args = TCL_MergeList(scriptArgc, (const char* const*)scriptArgv);
-    if (args == NULL) {
+    const char* name = (fileName != NULL) ? fileName : (argc > 0) ? argv[0] : "";
+    if (!pntr_tcl_set_args(tcl, name, scriptArgc, (const char* const*)scriptArgv)) {
         fprintf(stderr, "out of memory\n");
         pntr_app_close(&app);
         return 1;
     }
-    TCL_SetVar(tcl->tcl, "argv0", (fileName != NULL) ? fileName : (argc > 0) ? argv[0] : "");
-    TCL_SetVar(tcl->tcl, "argv", args);
-    TCL_Free(args);
-    TCL_SetVarInt(tcl->tcl, "argc", scriptArgc);
 
     // The script is in a file, or comes from stdin, where each command runs once it's complete.
     pntr_app_tcl_platform* platform = (pntr_app_tcl_platform*)app.platform;
     bool succeeded = true;
     if (fileName != NULL) {
-        succeeded = pntr_tcl_eval_file(tcl, fileName) || platform->stopped;
+        succeeded = pntr_tcl_eval_file(tcl, fileName);
         if (!succeeded) {
             fflush(stdout);
             fprintf(stderr, "%s\n", pntr_tcl_error(tcl));
         }
     }
     else {
-        succeeded = _pntr_app_tcl_run_stdin(tcl->tcl, platform);
+        // puts goes to stderr, so that it can't be mistaken for a reply.
+        TCL_SetOutput(tcl->tcl, _pntr_app_tcl_puts_stderr, NULL);
+        succeeded = pntr_tcl_eval_stdin(tcl);
     }
 
     // Closed before the exit code is decided, so that the application can still fail with exit.
