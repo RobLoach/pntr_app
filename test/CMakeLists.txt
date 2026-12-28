@@ -108,6 +108,11 @@ set_tests_properties(pntr_app_tcl_test_errors PROPERTIES PASS_REGULAR_EXPRESSION
     "^still false after 3 frames\nstill failing after 3 frames: pixel 0 0 is #e62937ff, not white\ninvalid command name \"nothing\"\ncount can't be negative\nunknown key \"bogus\"\nunknown key \"f1x\"\nunknown key \"a\\+b\\+c\\+d\\+e\\+f\\+g\\+h\\+i\"\nunknown mouse button \"bogus\", use left, right, middle, x1 or x2\ngamepad index must be from 0 to 3\nwrong # args: should be \"gamepaddown button \\?index\\?\"\ncan't hold \"nothing\", use key, mouse or gamepad\nuse on or off, not \"maybe\"\ncouldn't load \"pntr_app_tcl_test_missing.sav\"\nthere's no key for \"\t\"\nwrong # args: should be \"arc x y radius start end color \\?thickness\\?\"\ntoo many nested evaluations \\(infinite loop\\?\\)\nfps must be positive\n60\nexpected a number from -1000000 to 1000000 but got \"60000000\"\n\na1/\n12\nnot recording\ncan't record to \"pntr_app_tcl_test_errors\\.png\", use a \\.gif\nwrong # args: should be \"recordstart file\"\nalready recording\n$"
 )
 
+# An error is logged as it is, rather than formatted, and whole, however long it is.
+file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/error_message.tcl "error \"100% done, %s [string repeat abcdefghij 40]!\"\n")
+add_test(NAME pntr_app_tcl_test_error_logged COMMAND pntr_app_tcl_test --script=error_message.tcl WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+set_tests_properties(pntr_app_tcl_test_error_logged PROPERTIES PASS_REGULAR_EXPRESSION "error_message.tcl:1: 100% done, %s (abcdefghij)+!\n")
+
 # exit can't be caught, so nothing runs after it, and its code is the exit code.
 if(UNIX)
     add_test(NAME pntr_app_tcl_test_exit
