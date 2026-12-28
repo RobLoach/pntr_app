@@ -60,8 +60,12 @@ typedef struct pntr_app_platform_emscripten {
 
 #ifndef PNTR_APP_SHOW_MOUSE
     bool pntr_app_platform_show_mouse(pntr_app* app, bool show) {
-        (void)app;
         if (!show) {
+            // A finger has no pointer to hide, and it would only be locked once the finger lifts.
+            pntr_app_platform_emscripten* platform = (pntr_app_platform_emscripten*)app->platform;
+            if (platform != NULL && platform->touching) {
+                return false;
+            }
             return emscripten_request_pointerlock("!canvas", true) == EMSCRIPTEN_RESULT_SUCCESS;
         }
         return emscripten_exit_pointerlock() == EMSCRIPTEN_RESULT_SUCCESS;
