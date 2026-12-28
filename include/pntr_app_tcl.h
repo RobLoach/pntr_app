@@ -95,10 +95,10 @@
  *     soundsplayed                       How many times a sound has started playing.
  *
  * To use something other than the C standard library, define these before the implementation:
- * PNTR_APP_LOG(type, message), PNTR_APP_TCL_STRCMP(a, b), PNTR_APP_TCL_STRNCMP(a, b, size),
- * PNTR_APP_TCL_STRLEN(text), which defaults to PNTR_STRLEN when that's defined without PNTR_ENABLE_UTF8,
- * and pntr_tcl's PNTR_TCL_PUTS, PNTR_TCL_PUTS_ERROR, PNTR_TCL_GETS and PNTR_TCL_REPLY. Memory goes
- * through pntr's PNTR_MALLOC, PNTR_FREE and PNTR_MEMCPY.
+ * PNTR_APP_LOG(type, message), PNTR_APP_TCL_STRLEN(text), which defaults to PNTR_STRLEN when that's
+ * defined without PNTR_ENABLE_UTF8, and pntr_tcl's PNTR_TCL_STRCMP, PNTR_TCL_STRNCMP, PNTR_TCL_PUTS,
+ * PNTR_TCL_PUTS_ERROR, PNTR_TCL_GETS and PNTR_TCL_REPLY. Memory goes through pntr's PNTR_MALLOC,
+ * PNTR_FREE and PNTR_MEMCPY.
  *
  * Applications add their own commands to pntr_app_tcl()'s interpreter, usually in init().
  *
@@ -191,14 +191,6 @@ PNTR_APP_API pntr_tcl* pntr_app_tcl(pntr_app* app);
 
 // The C standard library is only used through these, PNTR_APP_LOG, and pntr_tcl's own macros, so
 // defining them all replaces it.
-#ifndef PNTR_APP_TCL_STRCMP
-    #include <string.h> // strcmp()
-    #define PNTR_APP_TCL_STRCMP(a, b) strcmp((a), (b))
-#endif
-#ifndef PNTR_APP_TCL_STRNCMP
-    #include <string.h> // strncmp()
-    #define PNTR_APP_TCL_STRNCMP(a, b, size) strncmp((a), (b), (size))
-#endif
 #ifndef PNTR_APP_TCL_STRLEN
     // In bytes, while pntr's counts characters with PNTR_ENABLE_UTF8.
     #if defined(PNTR_STRLEN) && !defined(PNTR_ENABLE_UTF8)
@@ -210,6 +202,14 @@ PNTR_APP_API pntr_tcl* pntr_app_tcl(pntr_app* app);
 #endif
 
 // Defined like pntr_tcl.h does, as its implementation comes after this.
+#ifndef PNTR_TCL_STRCMP
+    #include <string.h> // strcmp()
+    #define PNTR_TCL_STRCMP(a, b) strcmp((a), (b))
+#endif
+#ifndef PNTR_TCL_STRNCMP
+    #include <string.h> // strncmp()
+    #define PNTR_TCL_STRNCMP(a, b, size) strncmp((a), (b), (size))
+#endif
 #ifndef PNTR_TCL_PUTS_ERROR
     #ifdef PNTR_NO_STDIO
         #define PNTR_TCL_PUTS_ERROR(tcl, text, length) ((void)(tcl), (void)(text), (void)(length))
@@ -576,10 +576,10 @@ static TCL_Result _pntr_app_tcl_point(TCL* tcl, const char* argv[]) {
  */
 static TCL_Result _pntr_app_tcl_push_input(TCL* tcl, const char* device, const char* name, int gamepad, bool down) {
     pntr_app* app = _pntr_app_tcl_app(tcl);
-    if (PNTR_APP_TCL_STRCMP(device, "key") == 0) {
+    if (PNTR_TCL_STRCMP(device, "key") == 0) {
         return _pntr_app_tcl_push_keys(app, name, down, _PNTR_APP_TCL_KEYS_ALL) ? TCL_OK : TCL_Error(tcl, "unknown key \"%s\"", name);
     }
-    if (PNTR_APP_TCL_STRCMP(device, "mouse") == 0) {
+    if (PNTR_TCL_STRCMP(device, "mouse") == 0) {
         pntr_app_mouse_button button = pntr_app_mouse_button_from_name(name);
         if (button == PNTR_APP_MOUSE_BUTTON_UNKNOWN) {
             return TCL_Error(tcl, "unknown mouse button \"%s\", use left, right, middle, x1 or x2", name);
@@ -608,7 +608,7 @@ static TCL_Result _pntr_app_tcl_push_input(TCL* tcl, const char* device, const c
  * their own, they're released before it, like any other key.
  */
 static TCL_Result _pntr_app_tcl_release(TCL* tcl, const char* device, const char* name, int gamepad) {
-    if (PNTR_APP_TCL_STRCMP(device, "key") == 0) {
+    if (PNTR_TCL_STRCMP(device, "key") == 0) {
         pntr_app* app = _pntr_app_tcl_app(tcl);
         _pntr_app_tcl_push_keys(app, name, false, _PNTR_APP_TCL_KEYS_MAIN);
         _pntr_app_tcl_frames(tcl, 1);
@@ -681,7 +681,7 @@ static void _pntr_app_tcl_resized(pntr_tcl* tcl) {
  * Whether an error is from a typo or a missing argument, which won't start passing by waiting.
  */
 static bool _pntr_app_tcl_hopeless(const char* error) {
-    return PNTR_APP_TCL_STRNCMP(error, "invalid command name", 20) == 0 || PNTR_APP_TCL_STRNCMP(error, "wrong # args", 12) == 0;
+    return PNTR_TCL_STRNCMP(error, "invalid command name", 20) == 0 || PNTR_TCL_STRNCMP(error, "wrong # args", 12) == 0;
 }
 
 static TCL_Result _pntr_app_tcl_until(TCL* tcl, int argc, const char* argv[], void* userdata) {
@@ -757,7 +757,7 @@ static TCL_Result _pntr_app_tcl_key_tap(TCL* tcl, int argc, const char* argv[], 
  */
 static TCL_Result _pntr_app_tcl_keydown(TCL* tcl, int argc, const char* argv[], void* userdata) {
     (void)userdata;
-    bool down = PNTR_APP_TCL_STRCMP(argv[0], "keydown") == 0;
+    bool down = PNTR_TCL_STRCMP(argv[0], "keydown") == 0;
     if (TCL_CheckArgs(tcl, argc, 1, 1, down ? "keydown key" : "keyup key") != TCL_OK) {
         return TCL_ERROR;
     }
@@ -849,7 +849,7 @@ static TCL_Result _pntr_app_tcl_click(TCL* tcl, int argc, const char* argv[], vo
  */
 static TCL_Result _pntr_app_tcl_mousedown(TCL* tcl, int argc, const char* argv[], void* userdata) {
     (void)userdata;
-    bool down = PNTR_APP_TCL_STRCMP(argv[0], "mousedown") == 0;
+    bool down = PNTR_TCL_STRCMP(argv[0], "mousedown") == 0;
     if (TCL_CheckArgs(tcl, argc, 0, 1, down ? "mousedown ?button?" : "mouseup ?button?") != TCL_OK) {
         return TCL_ERROR;
     }
@@ -936,10 +936,10 @@ static TCL_Result _pntr_app_tcl_gamepad(TCL* tcl, int argc, const char* argv[], 
     if ((argc > 2 && pntr_tcl_get_int(tcl, argv[2], &gamepad) != TCL_OK)) {
         return TCL_ERROR;
     }
-    if (PNTR_APP_TCL_STRCMP(argv[0], "gamepad") == 0) {
+    if (PNTR_TCL_STRCMP(argv[0], "gamepad") == 0) {
         return _pntr_app_tcl_tap(tcl, "gamepad", argv[1], gamepad);
     }
-    return _pntr_app_tcl_push_input(tcl, "gamepad", argv[1], gamepad, PNTR_APP_TCL_STRCMP(argv[0], "gamepaddown") == 0);
+    return _pntr_app_tcl_push_input(tcl, "gamepad", argv[1], gamepad, PNTR_TCL_STRCMP(argv[0], "gamepaddown") == 0);
 }
 
 /**
@@ -953,7 +953,7 @@ static TCL_Result _pntr_app_tcl_hold(TCL* tcl, int argc, const char* argv[], voi
         return TCL_ERROR;
     }
     const char* device = argv[1];
-    if (PNTR_APP_TCL_STRCMP(device, "key") != 0 && PNTR_APP_TCL_STRCMP(device, "mouse") != 0 && PNTR_APP_TCL_STRCMP(device, "gamepad") != 0) {
+    if (PNTR_TCL_STRCMP(device, "key") != 0 && PNTR_TCL_STRCMP(device, "mouse") != 0 && PNTR_TCL_STRCMP(device, "gamepad") != 0) {
         return TCL_Error(tcl, "can't hold \"%s\", use key, mouse or gamepad", device);
     }
     if (_pntr_app_tcl_count(tcl, argv[3], "frames", 1, &frames) != TCL_OK || (argc > 4 && pntr_tcl_get_int(tcl, argv[4], &gamepad) != TCL_OK)) {
@@ -1074,7 +1074,7 @@ static TCL_Result _pntr_app_tcl_reset(TCL* tcl, int argc, const char* argv[], vo
     if (argc != 1) {
         return TCL_WrongArgs(tcl, argv[0]);
     }
-    pntr_app_event_type type = (PNTR_APP_TCL_STRCMP(argv[0], "reset") == 0) ? PNTR_APP_EVENTTYPE_RESET : PNTR_APP_EVENTTYPE_CHEAT_RESET;
+    pntr_app_event_type type = (PNTR_TCL_STRCMP(argv[0], "reset") == 0) ? PNTR_APP_EVENTTYPE_RESET : PNTR_APP_EVENTTYPE_CHEAT_RESET;
     pntr_app_event event = _pntr_app_tcl_event_of(_pntr_app_tcl_app(tcl), type);
     pntr_app_process_event(event.app, &event);
     return TCL_OK;
@@ -1086,11 +1086,11 @@ static TCL_Result _pntr_app_tcl_cheat(TCL* tcl, int argc, const char* argv[], vo
     if (TCL_CheckArgs(tcl, argc, 1, 3, "cheat code ?index? ?on|off?") != TCL_OK || (argc > 2 && pntr_tcl_get_int(tcl, argv[2], &event.cheatIndex) != TCL_OK)) {
         return TCL_ERROR;
     }
-    if (argc > 3 && PNTR_APP_TCL_STRCMP(argv[3], "on") != 0 && PNTR_APP_TCL_STRCMP(argv[3], "off") != 0) {
+    if (argc > 3 && PNTR_TCL_STRCMP(argv[3], "on") != 0 && PNTR_TCL_STRCMP(argv[3], "off") != 0) {
         return TCL_Error(tcl, "use on or off, not \"%s\"", argv[3]);
     }
     event.cheat = argv[1];
-    event.cheatEnabled = argc < 4 || PNTR_APP_TCL_STRCMP(argv[3], "on") == 0;
+    event.cheatEnabled = argc < 4 || PNTR_TCL_STRCMP(argv[3], "on") == 0;
     pntr_app_process_event(event.app, &event);
     return TCL_OK;
 }
@@ -1136,7 +1136,7 @@ static TCL_Result _pntr_app_tcl_sounds(TCL* tcl, int argc, const char* argv[], v
     if (TCL_CheckArgs(tcl, argc, 0, 0, argv[0]) != TCL_OK) {
         return TCL_ERROR;
     }
-    if (PNTR_APP_TCL_STRCMP(argv[0], "soundsplayed") == 0) {
+    if (PNTR_TCL_STRCMP(argv[0], "soundsplayed") == 0) {
         return TCL_SetResultInt(tcl, _pntr_app_tcl_platform(tcl)->soundsPlayed);
     }
     int playing = 0;
@@ -1278,7 +1278,7 @@ static void _pntr_app_tcl_puts_stderr(TCL* tcl, const char* text, size_t length,
  */
 static bool _pntr_app_tcl_is_script(const char* argument) {
     size_t length = PNTR_APP_TCL_STRLEN(argument);
-    return argument[0] != '-' && length > 4 && PNTR_APP_TCL_STRCMP(argument + length - 4, ".tcl") == 0;
+    return argument[0] != '-' && length > 4 && PNTR_TCL_STRCMP(argument + length - 4, ".tcl") == 0;
 }
 
 /**
@@ -1294,25 +1294,25 @@ int main(int argc, char* argv[]) {
     char** scriptArgv = argv + argc;
     for (int i = 1; i < argc; i++) {
         bool script = fileName == NULL && _pntr_app_tcl_is_script(argv[i]);
-        if (script || PNTR_APP_TCL_STRCMP(argv[i], "--") == 0) {
+        if (script || PNTR_TCL_STRCMP(argv[i], "--") == 0) {
             // The rest are the script's, so the application's arguments end here.
             int first = i + 1;
             if (script) {
                 fileName = argv[i];
-                first += (first < argc && PNTR_APP_TCL_STRCMP(argv[first], "--") == 0) ? 1 : 0;
+                first += (first < argc && PNTR_TCL_STRCMP(argv[first], "--") == 0) ? 1 : 0;
             }
             scriptArgc = argc - first;
             scriptArgv = argv + first;
             argv[i] = NULL;
             argc = i;
         }
-        else if (PNTR_APP_TCL_STRNCMP(argv[i], "--script=", 9) == 0) {
+        else if (PNTR_TCL_STRNCMP(argv[i], "--script=", 9) == 0) {
             fileName = argv[i] + 9;
         }
-        else if (PNTR_APP_TCL_STRCMP(argv[i], "--update") == 0) {
+        else if (PNTR_TCL_STRCMP(argv[i], "--update") == 0) {
             update = true;
         }
-        else if (PNTR_APP_TCL_STRNCMP(argv[i], "--limit=", 8) == 0) {
+        else if (PNTR_TCL_STRNCMP(argv[i], "--limit=", 8) == 0) {
             if (TCL_ParseInt(NULL, argv[i] + 8, &limit) != TCL_OK || limit < 0) {
                 pntr_app_log(PNTR_APP_LOG_ERROR, "--limit must be a number of commands, or 0 for no limit");
                 return 1;
