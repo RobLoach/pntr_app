@@ -14,7 +14,7 @@ Build [pntr](https://github.com/robloach/pntr) applications with the same code f
     - [ESP32](https://www.espressif.com/en/products/socs/esp32) microcontrollers with an SPI display
 - Software rendering with [pntr](https://github.com/robloach/pntr)
 - Audio (*.wav* or *.ogg*)
-- Input with Mouse, Keyboard, or Gamepads
+- Input with Mouse, Keyboard, or Gamepads, and Touch as the mouse on the web
 - Record the screen to an animated *.gif*
 
 ## Example
