@@ -20,6 +20,8 @@ typedef struct pntr_app_platform_emscripten {
     EmscriptenGamepadEvent gamepads[PNTR_APP_MAX_GAMEPADS];
     int gamepadCount;
     bool gamepadAvailable;
+    bool touching; /** Whether a finger is acting as the mouse. */
+    int touch; /** The identifier of that finger. */
 } pntr_app_platform_emscripten;
 
 #endif  // PNTR_APP_WEB_H__
@@ -521,6 +523,60 @@ EM_JS(void, pntr_app_emscripten_set_app, (void* app), {
     Module.pntr_app = app;
 })
 
+/**
+ * Moves the mouse to a position on the canvas. It's in CSS pixels, so it's scaled by the displayed size
+ * of the canvas rather than by the size of the pixel buffer behind it.
+ */
+static void _pntr_app_emscripten_move_mouse(pntr_app* app, int x, int y) {
+    int clientWidth = pntr_app_platform_get_client_width(app);
+    int clientHeight = pntr_app_platform_get_client_height(app);
+    if (clientWidth <= 0 || clientHeight <= 0) {
+        return;
+    }
+    pntr_app_event event = {0};
+    event.app = app;
+    event.type = PNTR_APP_EVENTTYPE_MOUSE_MOVE;
+    event.mouseX = (float)x / (float)clientWidth * (float)app->width;
+    event.mouseY = (float)y / (float)clientHeight * (float)app->height;
+    pntr_app_process_event(app, &event);
+}
+
+/**
+ * The first finger that touches the canvas acts as the mouse, with its left button held down. Any others
+ * are ignored until it lifts.
+ */
+EM_BOOL pntr_app_emscripten_touch(int eventType, const struct EmscriptenTouchEvent *touchEvent, void *userData) {
+    pntr_app* app = (pntr_app*)userData;
+    if (app == NULL || app->platform == NULL) {
+        return EM_FALSE;
+    }
+    pntr_app_platform_emscripten* platform = (pntr_app_platform_emscripten*)app->platform;
+
+    for (int i = 0; i < touchEvent->numTouches; i++) {
+        const EmscriptenTouchPoint* touch = &touchEvent->touches[i];
+        bool start = eventType == EMSCRIPTEN_EVENT_TOUCHSTART && !platform->touching;
+        if (!touch->isChanged || (!start && (!platform->touching || touch->identifier != platform->touch))) {
+            continue;
+        }
+        if (start || eventType == EMSCRIPTEN_EVENT_TOUCHMOVE) {
+            _pntr_app_emscripten_move_mouse(app, touch->targetX, touch->targetY);
+        }
+        if (eventType != EMSCRIPTEN_EVENT_TOUCHMOVE) {
+            platform->touching = start;
+            platform->touch = touch->identifier;
+            pntr_app_event event = {0};
+            event.app = app;
+            event.type = start ? PNTR_APP_EVENTTYPE_MOUSE_BUTTON_DOWN : PNTR_APP_EVENTTYPE_MOUSE_BUTTON_UP;
+            event.mouseButton = PNTR_APP_MOUSE_BUTTON_LEFT;
+            pntr_app_process_event(app, &event);
+        }
+        break;
+    }
+
+    // Keeps the page from scrolling, and the browser from sending mouse events for it too.
+    return EM_TRUE;
+}
+
 EM_BOOL pntr_app_emscripten_mouse(int eventType, const struct EmscriptenMouseEvent *mouseEvent, void *userData) {
     pntr_app* app = (pntr_app*)userData;
     if (app == NULL) {
@@ -549,28 +605,23 @@ EM_BOOL pntr_app_emscripten_mouse(int eventType, const struct EmscriptenMouseEve
         }
         break;
         case PNTR_APP_EVENTTYPE_MOUSE_MOVE: {
-            // targetX and targetY are in CSS pixels, so they're scaled by the displayed size of
-            // the canvas rather than by the size of the pixel buffer behind it.
+            // While the pointer is locked, the position doesn't change, so report the movement instead.
+            EmscriptenPointerlockChangeEvent pointerlock;
+            if (emscripten_get_pointerlock_status(&pointerlock) != EMSCRIPTEN_RESULT_SUCCESS || !pointerlock.isActive) {
+                _pntr_app_emscripten_move_mouse(app, mouseEvent->targetX, mouseEvent->targetY);
+                break;
+            }
+
             int clientWidth = pntr_app_platform_get_client_width(app);
             int clientHeight = pntr_app_platform_get_client_height(app);
             if (clientWidth <= 0 || clientHeight <= 0) {
                 break;
             }
-
-            // While the pointer is locked, the position doesn't change, so report the movement instead.
-            EmscriptenPointerlockChangeEvent pointerlock;
-            if (emscripten_get_pointerlock_status(&pointerlock) == EMSCRIPTEN_RESULT_SUCCESS && pointerlock.isActive) {
-                event.mouseDeltaX = (float)mouseEvent->movementX / (float)clientWidth * (float)app->width;
-                event.mouseDeltaY = (float)mouseEvent->movementY / (float)clientHeight * (float)app->height;
-                if (event.mouseDeltaX != 0 || event.mouseDeltaY != 0) {
-                    pntr_app_process_event(app, &event);
-                }
-                break;
+            event.mouseDeltaX = (float)mouseEvent->movementX / (float)clientWidth * (float)app->width;
+            event.mouseDeltaY = (float)mouseEvent->movementY / (float)clientHeight * (float)app->height;
+            if (event.mouseDeltaX != 0 || event.mouseDeltaY != 0) {
+                pntr_app_process_event(app, &event);
             }
-
-            event.mouseX = (float)mouseEvent->targetX / (float)clientWidth * (float)app->width;
-            event.mouseY = (float)mouseEvent->targetY / (float)clientHeight * (float)app->height;
-            pntr_app_process_event(app, &event);
         }
         break;
         default: {
@@ -659,6 +710,7 @@ bool pntr_app_platform_init(pntr_app* app) {
         return false;
     }
     app->platform = (void*)platform;
+    platform->touching = false;
 
     // Initialize the context
     pntr_app_platform_set_size(app, app->width, app->height);
@@ -675,6 +727,12 @@ bool pntr_app_platform_init(pntr_app* app) {
     emscripten_set_mouseup_callback("!canvas", app, true, pntr_app_emscripten_mouse);
     emscripten_set_mousemove_callback("!canvas", app, true, pntr_app_emscripten_mouse);
     emscripten_set_wheel_callback("!canvas", app, true, pntr_app_emscripten_mouse_wheel);
+
+    // Touch
+    emscripten_set_touchstart_callback("!canvas", app, true, pntr_app_emscripten_touch);
+    emscripten_set_touchmove_callback("!canvas", app, true, pntr_app_emscripten_touch);
+    emscripten_set_touchend_callback("!canvas", app, true, pntr_app_emscripten_touch);
+    emscripten_set_touchcancel_callback("!canvas", app, true, pntr_app_emscripten_touch);
 
     // File Drop
     pntr_app_emscripten_init_filedropped((void*)app);
