@@ -877,6 +877,15 @@ PNTR_APP_API bool pntr_app_has_feature(pntr_app* app, pntr_app_feature feature);
 PNTR_APP_API pntr_app_key pntr_app_key_from_name(const char* name);
 
 /**
+ * Get the name of a key, in lowercase, which pntr_app_key_from_name() finds it with.
+ *
+ * @param key The key.
+ *
+ * @return The name, or an empty string if the key doesn't have one.
+ */
+PNTR_APP_API const char* pntr_app_key_name(pntr_app_key key);
+
+/**
  * Find the gamepad button with the given name, ignoring case.
  *
  * @param name One of up, right, down, left, a, b, x, y, lb, lt, rb, rt, select, menu, start, l3 or r3.
@@ -886,6 +895,15 @@ PNTR_APP_API pntr_app_key pntr_app_key_from_name(const char* name);
 PNTR_APP_API pntr_app_gamepad_button pntr_app_gamepad_button_from_name(const char* name);
 
 /**
+ * Get the name of a gamepad button, in lowercase, which pntr_app_gamepad_button_from_name() finds it with.
+ *
+ * @param button The button.
+ *
+ * @return The name, or an empty string if there's no such button.
+ */
+PNTR_APP_API const char* pntr_app_gamepad_button_name(pntr_app_gamepad_button button);
+
+/**
  * Find the mouse button with the given name, ignoring case.
  *
  * @param name One of left, right, middle, x1 or x2.
@@ -893,6 +911,15 @@ PNTR_APP_API pntr_app_gamepad_button pntr_app_gamepad_button_from_name(const cha
  * @return The button, or PNTR_APP_MOUSE_BUTTON_UNKNOWN if there's no button with that name.
  */
 PNTR_APP_API pntr_app_mouse_button pntr_app_mouse_button_from_name(const char* name);
+
+/**
+ * Get the name of a mouse button, in lowercase, which pntr_app_mouse_button_from_name() finds it with.
+ *
+ * @param button The button.
+ *
+ * @return The name, or an empty string if there's no such button.
+ */
+PNTR_APP_API const char* pntr_app_mouse_button_name(pntr_app_mouse_button button);
 
 /**
  * Work out where a screen should be drawn inside a surface, keeping its aspect ratio.
@@ -2305,127 +2332,143 @@ static bool _pntr_app_name_equals(const char* a, const char* b) {
     }
 }
 
+/**
+ * The name of a key or button.
+ */
+typedef struct _pntr_app_name {
+    const char* name; /** The name, in lowercase. */
+    int value; /** The pntr_app_key, pntr_app_gamepad_button or pntr_app_mouse_button. */
+} _pntr_app_name;
+
+static const _pntr_app_name _pntr_app_key_names[] = {
+    // Letters, digits and punctuation.
+    {"a", PNTR_APP_KEY_A}, {"b", PNTR_APP_KEY_B}, {"c", PNTR_APP_KEY_C}, {"d", PNTR_APP_KEY_D},
+    {"e", PNTR_APP_KEY_E}, {"f", PNTR_APP_KEY_F}, {"g", PNTR_APP_KEY_G}, {"h", PNTR_APP_KEY_H},
+    {"i", PNTR_APP_KEY_I}, {"j", PNTR_APP_KEY_J}, {"k", PNTR_APP_KEY_K}, {"l", PNTR_APP_KEY_L},
+    {"m", PNTR_APP_KEY_M}, {"n", PNTR_APP_KEY_N}, {"o", PNTR_APP_KEY_O}, {"p", PNTR_APP_KEY_P},
+    {"q", PNTR_APP_KEY_Q}, {"r", PNTR_APP_KEY_R}, {"s", PNTR_APP_KEY_S}, {"t", PNTR_APP_KEY_T},
+    {"u", PNTR_APP_KEY_U}, {"v", PNTR_APP_KEY_V}, {"w", PNTR_APP_KEY_W}, {"x", PNTR_APP_KEY_X},
+    {"y", PNTR_APP_KEY_Y}, {"z", PNTR_APP_KEY_Z}, {"0", PNTR_APP_KEY_0}, {"1", PNTR_APP_KEY_1},
+    {"2", PNTR_APP_KEY_2}, {"3", PNTR_APP_KEY_3}, {"4", PNTR_APP_KEY_4}, {"5", PNTR_APP_KEY_5},
+    {"6", PNTR_APP_KEY_6}, {"7", PNTR_APP_KEY_7}, {"8", PNTR_APP_KEY_8}, {"9", PNTR_APP_KEY_9},
+    {"'", PNTR_APP_KEY_APOSTROPHE}, {",", PNTR_APP_KEY_COMMA}, {"-", PNTR_APP_KEY_MINUS}, {".", PNTR_APP_KEY_PERIOD},
+    {"/", PNTR_APP_KEY_SLASH}, {";", PNTR_APP_KEY_SEMICOLON}, {"=", PNTR_APP_KEY_EQUAL}, {"[", PNTR_APP_KEY_LEFT_BRACKET},
+    {"\\", PNTR_APP_KEY_BACKSLASH}, {"]", PNTR_APP_KEY_RIGHT_BRACKET}, {"`", PNTR_APP_KEY_GRAVE_ACCENT},
+
+    // Function keys.
+    {"f1", PNTR_APP_KEY_F1}, {"f2", PNTR_APP_KEY_F2}, {"f3", PNTR_APP_KEY_F3}, {"f4", PNTR_APP_KEY_F4}, {"f5", PNTR_APP_KEY_F5},
+    {"f6", PNTR_APP_KEY_F6}, {"f7", PNTR_APP_KEY_F7}, {"f8", PNTR_APP_KEY_F8}, {"f9", PNTR_APP_KEY_F9}, {"f10", PNTR_APP_KEY_F10},
+    {"f11", PNTR_APP_KEY_F11}, {"f12", PNTR_APP_KEY_F12}, {"f13", PNTR_APP_KEY_F13}, {"f14", PNTR_APP_KEY_F14}, {"f15", PNTR_APP_KEY_F15},
+    {"f16", PNTR_APP_KEY_F16}, {"f17", PNTR_APP_KEY_F17}, {"f18", PNTR_APP_KEY_F18}, {"f19", PNTR_APP_KEY_F19}, {"f20", PNTR_APP_KEY_F20},
+    {"f21", PNTR_APP_KEY_F21}, {"f22", PNTR_APP_KEY_F22}, {"f23", PNTR_APP_KEY_F23}, {"f24", PNTR_APP_KEY_F24}, {"f25", PNTR_APP_KEY_F25},
+
+    // The others, with their other names after the one that pntr_app_key_name() gives.
+    {"space", PNTR_APP_KEY_SPACE},
+    {" ", PNTR_APP_KEY_SPACE},
+    {"escape", PNTR_APP_KEY_ESCAPE},
+    {"esc", PNTR_APP_KEY_ESCAPE},
+    {"enter", PNTR_APP_KEY_ENTER},
+    {"return", PNTR_APP_KEY_ENTER},
+    {"tab", PNTR_APP_KEY_TAB},
+    {"backspace", PNTR_APP_KEY_BACKSPACE},
+    {"insert", PNTR_APP_KEY_INSERT},
+    {"delete", PNTR_APP_KEY_DELETE},
+    {"right", PNTR_APP_KEY_RIGHT},
+    {"left", PNTR_APP_KEY_LEFT},
+    {"down", PNTR_APP_KEY_DOWN},
+    {"up", PNTR_APP_KEY_UP},
+    {"pageup", PNTR_APP_KEY_PAGE_UP},
+    {"pagedown", PNTR_APP_KEY_PAGE_DOWN},
+    {"home", PNTR_APP_KEY_HOME},
+    {"end", PNTR_APP_KEY_END},
+    {"shift", PNTR_APP_KEY_LEFT_SHIFT},
+    {"ctrl", PNTR_APP_KEY_LEFT_CONTROL},
+    {"control", PNTR_APP_KEY_LEFT_CONTROL},
+    {"alt", PNTR_APP_KEY_LEFT_ALT},
+    {"super", PNTR_APP_KEY_LEFT_SUPER},
+    {"rshift", PNTR_APP_KEY_RIGHT_SHIFT},
+    {"rctrl", PNTR_APP_KEY_RIGHT_CONTROL},
+    {"ralt", PNTR_APP_KEY_RIGHT_ALT},
+    {"rsuper", PNTR_APP_KEY_RIGHT_SUPER},
+    {"menu", PNTR_APP_KEY_MENU},
+};
+
+static const _pntr_app_name _pntr_app_gamepad_button_names[] = {
+    {"up", PNTR_APP_GAMEPAD_BUTTON_UP},
+    {"right", PNTR_APP_GAMEPAD_BUTTON_RIGHT},
+    {"down", PNTR_APP_GAMEPAD_BUTTON_DOWN},
+    {"left", PNTR_APP_GAMEPAD_BUTTON_LEFT},
+    {"y", PNTR_APP_GAMEPAD_BUTTON_Y},
+    {"b", PNTR_APP_GAMEPAD_BUTTON_B},
+    {"a", PNTR_APP_GAMEPAD_BUTTON_A},
+    {"x", PNTR_APP_GAMEPAD_BUTTON_X},
+    {"lb", PNTR_APP_GAMEPAD_BUTTON_LEFT_SHOULDER},
+    {"lt", PNTR_APP_GAMEPAD_BUTTON_LEFT_TRIGGER},
+    {"rb", PNTR_APP_GAMEPAD_BUTTON_RIGHT_SHOULDER},
+    {"rt", PNTR_APP_GAMEPAD_BUTTON_RIGHT_TRIGGER},
+    {"select", PNTR_APP_GAMEPAD_BUTTON_SELECT},
+    {"menu", PNTR_APP_GAMEPAD_BUTTON_MENU},
+    {"start", PNTR_APP_GAMEPAD_BUTTON_START},
+    {"l3", PNTR_APP_GAMEPAD_BUTTON_LEFT_THUMB},
+    {"r3", PNTR_APP_GAMEPAD_BUTTON_RIGHT_THUMB},
+};
+
+static const _pntr_app_name _pntr_app_mouse_button_names[] = {
+    {"left", PNTR_APP_MOUSE_BUTTON_LEFT},
+    {"right", PNTR_APP_MOUSE_BUTTON_RIGHT},
+    {"middle", PNTR_APP_MOUSE_BUTTON_MIDDLE},
+    {"x1", PNTR_APP_MOUSE_BUTTON_X1},
+    {"x2", PNTR_APP_MOUSE_BUTTON_X2},
+};
+
+/**
+ * Finds the value with the given name, ignoring case, or returns the unknown one.
+ */
+static int _pntr_app_value_from_name(const _pntr_app_name* names, size_t count, const char* name, int unknown) {
+    for (size_t i = 0; name != NULL && i < count; i++) {
+        if (_pntr_app_name_equals(name, names[i].name)) {
+            return names[i].value;
+        }
+    }
+    return unknown;
+}
+
+/**
+ * Finds the first name that the value has, or returns an empty string.
+ */
+static const char* _pntr_app_name_from_value(const _pntr_app_name* names, size_t count, int value) {
+    for (size_t i = 0; i < count; i++) {
+        if (names[i].value == value) {
+            return names[i].name;
+        }
+    }
+    return "";
+}
+
+#define _PNTR_APP_COUNT(names) (sizeof(names) / sizeof((names)[0]))
+
 PNTR_APP_API pntr_app_key pntr_app_key_from_name(const char* name) {
-    if (name == NULL || name[0] == '\0') {
-        return PNTR_APP_KEY_INVALID;
-    }
+    return (pntr_app_key)_pntr_app_value_from_name(_pntr_app_key_names, _PNTR_APP_COUNT(_pntr_app_key_names), name, PNTR_APP_KEY_INVALID);
+}
 
-    // A single character: letters, digits and punctuation map to their own key.
-    if (name[1] == '\0') {
-        char c = (name[0] >= 'a' && name[0] <= 'z') ? (char)(name[0] - 'a' + 'A') : name[0];
-        switch (c) {
-            case ' ': case '\'': case ',': case '-': case '.': case '/': case ';': case '=':
-            case '[': case '\\': case ']': case '`':
-                return (pntr_app_key)c;
-            default:
-                if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) {
-                    return (pntr_app_key)c;
-                }
-                return PNTR_APP_KEY_INVALID;
-        }
-    }
-
-    // Function keys, f1 to f25, with nothing after the number.
-    if ((name[0] == 'f' || name[0] == 'F') && name[1] >= '1' && name[1] <= '9') {
-        int number = name[1] - '0';
-        if (name[2] >= '0' && name[2] <= '9') {
-            number = number * 10 + (name[2] - '0');
-            name++;
-        }
-        if (name[2] == '\0' && number <= 25) {
-            return (pntr_app_key)(PNTR_APP_KEY_F1 + number - 1);
-        }
-        return PNTR_APP_KEY_INVALID;
-    }
-
-    static const struct {
-        const char* name;
-        pntr_app_key key;
-    } keys[] = {
-        {"space", PNTR_APP_KEY_SPACE},
-        {"escape", PNTR_APP_KEY_ESCAPE},
-        {"esc", PNTR_APP_KEY_ESCAPE},
-        {"enter", PNTR_APP_KEY_ENTER},
-        {"return", PNTR_APP_KEY_ENTER},
-        {"tab", PNTR_APP_KEY_TAB},
-        {"backspace", PNTR_APP_KEY_BACKSPACE},
-        {"insert", PNTR_APP_KEY_INSERT},
-        {"delete", PNTR_APP_KEY_DELETE},
-        {"right", PNTR_APP_KEY_RIGHT},
-        {"left", PNTR_APP_KEY_LEFT},
-        {"down", PNTR_APP_KEY_DOWN},
-        {"up", PNTR_APP_KEY_UP},
-        {"pageup", PNTR_APP_KEY_PAGE_UP},
-        {"pagedown", PNTR_APP_KEY_PAGE_DOWN},
-        {"home", PNTR_APP_KEY_HOME},
-        {"end", PNTR_APP_KEY_END},
-        {"shift", PNTR_APP_KEY_LEFT_SHIFT},
-        {"ctrl", PNTR_APP_KEY_LEFT_CONTROL},
-        {"control", PNTR_APP_KEY_LEFT_CONTROL},
-        {"alt", PNTR_APP_KEY_LEFT_ALT},
-        {"super", PNTR_APP_KEY_LEFT_SUPER},
-        {"rshift", PNTR_APP_KEY_RIGHT_SHIFT},
-        {"rctrl", PNTR_APP_KEY_RIGHT_CONTROL},
-        {"ralt", PNTR_APP_KEY_RIGHT_ALT},
-        {"rsuper", PNTR_APP_KEY_RIGHT_SUPER},
-        {"menu", PNTR_APP_KEY_MENU},
-    };
-    for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
-        if (_pntr_app_name_equals(name, keys[i].name)) {
-            return keys[i].key;
-        }
-    }
-    return PNTR_APP_KEY_INVALID;
+PNTR_APP_API const char* pntr_app_key_name(pntr_app_key key) {
+    return _pntr_app_name_from_value(_pntr_app_key_names, _PNTR_APP_COUNT(_pntr_app_key_names), (int)key);
 }
 
 PNTR_APP_API pntr_app_gamepad_button pntr_app_gamepad_button_from_name(const char* name) {
-    static const struct {
-        const char* name;
-        pntr_app_gamepad_button button;
-    } buttons[] = {
-        {"up", PNTR_APP_GAMEPAD_BUTTON_UP},
-        {"right", PNTR_APP_GAMEPAD_BUTTON_RIGHT},
-        {"down", PNTR_APP_GAMEPAD_BUTTON_DOWN},
-        {"left", PNTR_APP_GAMEPAD_BUTTON_LEFT},
-        {"y", PNTR_APP_GAMEPAD_BUTTON_Y},
-        {"b", PNTR_APP_GAMEPAD_BUTTON_B},
-        {"a", PNTR_APP_GAMEPAD_BUTTON_A},
-        {"x", PNTR_APP_GAMEPAD_BUTTON_X},
-        {"lb", PNTR_APP_GAMEPAD_BUTTON_LEFT_SHOULDER},
-        {"lt", PNTR_APP_GAMEPAD_BUTTON_LEFT_TRIGGER},
-        {"rb", PNTR_APP_GAMEPAD_BUTTON_RIGHT_SHOULDER},
-        {"rt", PNTR_APP_GAMEPAD_BUTTON_RIGHT_TRIGGER},
-        {"select", PNTR_APP_GAMEPAD_BUTTON_SELECT},
-        {"menu", PNTR_APP_GAMEPAD_BUTTON_MENU},
-        {"start", PNTR_APP_GAMEPAD_BUTTON_START},
-        {"l3", PNTR_APP_GAMEPAD_BUTTON_LEFT_THUMB},
-        {"r3", PNTR_APP_GAMEPAD_BUTTON_RIGHT_THUMB},
-    };
-    for (size_t i = 0; name != NULL && i < sizeof(buttons) / sizeof(buttons[0]); i++) {
-        if (_pntr_app_name_equals(name, buttons[i].name)) {
-            return buttons[i].button;
-        }
-    }
-    return PNTR_APP_GAMEPAD_BUTTON_UNKNOWN;
+    return (pntr_app_gamepad_button)_pntr_app_value_from_name(_pntr_app_gamepad_button_names, _PNTR_APP_COUNT(_pntr_app_gamepad_button_names), name, PNTR_APP_GAMEPAD_BUTTON_UNKNOWN);
+}
+
+PNTR_APP_API const char* pntr_app_gamepad_button_name(pntr_app_gamepad_button button) {
+    return _pntr_app_name_from_value(_pntr_app_gamepad_button_names, _PNTR_APP_COUNT(_pntr_app_gamepad_button_names), (int)button);
 }
 
 PNTR_APP_API pntr_app_mouse_button pntr_app_mouse_button_from_name(const char* name) {
-    static const struct {
-        const char* name;
-        pntr_app_mouse_button button;
-    } buttons[] = {
-        {"left", PNTR_APP_MOUSE_BUTTON_LEFT},
-        {"right", PNTR_APP_MOUSE_BUTTON_RIGHT},
-        {"middle", PNTR_APP_MOUSE_BUTTON_MIDDLE},
-        {"x1", PNTR_APP_MOUSE_BUTTON_X1},
-        {"x2", PNTR_APP_MOUSE_BUTTON_X2},
-    };
-    for (size_t i = 0; name != NULL && i < sizeof(buttons) / sizeof(buttons[0]); i++) {
-        if (_pntr_app_name_equals(name, buttons[i].name)) {
-            return buttons[i].button;
-        }
-    }
-    return PNTR_APP_MOUSE_BUTTON_UNKNOWN;
+    return (pntr_app_mouse_button)_pntr_app_value_from_name(_pntr_app_mouse_button_names, _PNTR_APP_COUNT(_pntr_app_mouse_button_names), name, PNTR_APP_MOUSE_BUTTON_UNKNOWN);
+}
+
+PNTR_APP_API const char* pntr_app_mouse_button_name(pntr_app_mouse_button button) {
+    return _pntr_app_name_from_value(_pntr_app_mouse_button_names, _PNTR_APP_COUNT(_pntr_app_mouse_button_names), (int)button);
 }
 
 #ifndef PNTR_APP_NO_GIF

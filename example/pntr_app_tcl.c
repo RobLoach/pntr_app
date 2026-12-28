@@ -88,66 +88,21 @@ static bool Update(pntr_app* app, pntr_image* screen) {
     return Start(app) && Call(app, 1, update);
 }
 
-/**
- * The name of a key, as the key command has it.
- */
-static const char* KeyName(pntr_app_key key, char name[8]) {
-    static const char* const names[] = {
-        "space", "escape", "enter", "tab", "backspace", "insert", "delete", "right", "left", "down", "up", "pageup",
-        "pagedown", "home", "end", "shift", "ctrl", "alt", "super", "rshift", "rctrl", "ralt", "rsuper", "menu"
-    };
-    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
-        if (pntr_app_key_from_name(names[i]) == key) {
-            return names[i];
-        }
-    }
-    if (key >= PNTR_APP_KEY_F1 && key <= PNTR_APP_KEY_F25) {
-        snprintf(name, 8, "f%d", (int)(key - PNTR_APP_KEY_F1) + 1);
-    }
-    else {
-        snprintf(name, 8, "%c", (key >= PNTR_APP_KEY_A && key <= PNTR_APP_KEY_Z) ? (int)(key - PNTR_APP_KEY_A) + 'a' : (int)key);
-    }
-    return name;
-}
-
-static const char* MouseButtonName(pntr_app_mouse_button button) {
-    static const char* const names[] = {"left", "right", "middle", "x1", "x2"};
-    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
-        if (pntr_app_mouse_button_from_name(names[i]) == button) {
-            return names[i];
-        }
-    }
-    return "";
-}
-
-static const char* GamepadButtonName(pntr_app_gamepad_button button) {
-    static const char* const names[] = {
-        "up", "right", "down", "left", "y", "b", "a", "x", "lb", "lt", "rb", "rt", "select", "menu", "start", "l3", "r3"
-    };
-    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
-        if (pntr_app_gamepad_button_from_name(names[i]) == button) {
-            return names[i];
-        }
-    }
-    return "";
-}
-
 static void Event(pntr_app* app, pntr_app_event* event) {
     const char* argv[5] = {"event"};
     int argc = 2;
-    char name[8];
     char x[16];
     char y[16];
     switch (event->type) {
         case PNTR_APP_EVENTTYPE_KEY_DOWN:
         case PNTR_APP_EVENTTYPE_KEY_UP:
             argv[1] = (event->type == PNTR_APP_EVENTTYPE_KEY_DOWN) ? "keydown" : "keyup";
-            argv[argc++] = KeyName(event->key, name);
+            argv[argc++] = pntr_app_key_name(event->key);
             break;
         case PNTR_APP_EVENTTYPE_MOUSE_BUTTON_DOWN:
         case PNTR_APP_EVENTTYPE_MOUSE_BUTTON_UP:
             argv[1] = (event->type == PNTR_APP_EVENTTYPE_MOUSE_BUTTON_DOWN) ? "mousedown" : "mouseup";
-            argv[argc++] = MouseButtonName(event->mouseButton);
+            argv[argc++] = pntr_app_mouse_button_name(event->mouseButton);
             break;
         case PNTR_APP_EVENTTYPE_MOUSE_MOVE:
             argv[1] = "mouse";
@@ -167,7 +122,7 @@ static void Event(pntr_app* app, pntr_app_event* event) {
         case PNTR_APP_EVENTTYPE_GAMEPAD_BUTTON_UP:
             argv[1] = (event->type == PNTR_APP_EVENTTYPE_GAMEPAD_BUTTON_DOWN) ? "gamepaddown" : "gamepadup";
             snprintf(x, sizeof(x), "%d", event->gamepad);
-            argv[argc++] = GamepadButtonName(event->gamepadButton);
+            argv[argc++] = pntr_app_gamepad_button_name(event->gamepadButton);
             argv[argc++] = x;
             break;
         case PNTR_APP_EVENTTYPE_FILE_DROPPED:
