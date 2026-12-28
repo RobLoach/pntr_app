@@ -155,6 +155,28 @@ if(UNIX)
     )
     set_tests_properties(pntr_app_tcl_test_stdin_unfinished PROPERTIES PASS_REGULAR_EXPRESSION "^2\nerror: stdin:2: missing close-brace\nexit 1\n$")
 
+    # An error is on its line in stdin, even in a procedure from an earlier command, or in the file it's in.
+    file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/stdin_source.tcl "proc sourced {} {\n    nope\n}\n")
+    add_test(NAME pntr_app_tcl_test_stdin_lines
+        COMMAND sh -c "printf 'proc f {} {\\n    oops\\n}\\nf\\nsource stdin_source.tcl\\nsourced\\n' | $<TARGET_FILE:pntr_app_tcl_test>"
+        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+    )
+    set_tests_properties(pntr_app_tcl_test_stdin_lines PROPERTIES PASS_REGULAR_EXPRESSION "^\nerror: stdin:2: invalid command name \"oops\"\n\nerror: stdin_source.tcl:2: invalid command name \"nope\"\n$")
+
+    # A line longer than the buffer is run whole, and counted as one line.
+    add_test(NAME pntr_app_tcl_test_stdin_long_line
+        COMMAND sh -c "printf 'string length %05000d\\nnope\\n' 0 | $<TARGET_FILE:pntr_app_tcl_test>"
+        WORKING_DIRECTORY ${scripts}
+    )
+    set_tests_properties(pntr_app_tcl_test_stdin_long_line PROPERTIES PASS_REGULAR_EXPRESSION "^5000\nerror: stdin:2: invalid command name \"nope\"\n$")
+
+    # The mouse stays inside the screen after any command that resizes it.
+    add_test(NAME pntr_app_tcl_test_stdin_resize
+        COMMAND sh -c "printf 'size 100 50\\nscale 2\\nmouse 150 80\\ncrop 0 0 10 10\\nmouse 50 50\\n' | $<TARGET_FILE:pntr_app_tcl_test>"
+        WORKING_DIRECTORY ${scripts}
+    )
+    set_tests_properties(pntr_app_tcl_test_stdin_resize PROPERTIES PASS_REGULAR_EXPRESSION "^100 50\n\n150 80\n\n9 9\n$")
+
     # Each reply is one line, with newlines and backslashes escaped, and puts goes to stderr.
     add_test(NAME pntr_app_tcl_test_stdin_replies
         COMMAND sh -c "printf 'puts hello\\nset x \"a\\\\nb\\\\\\\\c\"\\nerror \"bad\\\\nthing\"\\n' | $<TARGET_FILE:pntr_app_tcl_test> 2>/dev/null"
@@ -174,6 +196,16 @@ if (TARGET pntr_app_tcl)
     file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/close.tcl "proc close {} {assert 0}\nframe\nexit\n")
     add_test(NAME pntr_app_tcl_close COMMAND pntr_app_tcl ${CMAKE_CURRENT_BINARY_DIR}/close.tcl)
     set_tests_properties(pntr_app_tcl_close PROPERTIES WILL_FAIL TRUE)
+
+    # exit in the script's update stops the script that ran the frame, from a file or stdin.
+    if(UNIX)
+        file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/exit_update.tcl "proc update {} {exit 4}\ncatch {frame}\nputs reached\n")
+        add_test(NAME pntr_app_tcl_exit_update
+            COMMAND sh -c "$<TARGET_FILE:pntr_app_tcl> exit_update.tcl 2>&1; echo \"exit $?\"; $<TARGET_FILE:pntr_app_tcl> < exit_update.tcl 2>&1; echo \"exit $?\""
+            WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+        )
+        set_tests_properties(pntr_app_tcl_exit_update PROPERTIES PASS_REGULAR_EXPRESSION "^exit 4\n\nexit 4\n$")
+    endif()
 
     set(hello ${CMAKE_CURRENT_BINARY_DIR}/hello)
     configure_file(${PROJECT_SOURCE_DIR}/example/hello.tcl ${hello}/hello.tcl COPYONLY)
