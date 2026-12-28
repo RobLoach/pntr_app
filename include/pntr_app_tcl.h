@@ -94,6 +94,11 @@
  *     sounds                             How many sounds are playing.
  *     soundsplayed                       How many times a sound has started playing.
  *
+ * To use something other than the C standard library, define these before the implementation:
+ * PNTR_APP_LOG(type, message), PNTR_APP_TCL_STRCMP(a, b), PNTR_APP_TCL_STRNCMP(a, b, size),
+ * PNTR_APP_TCL_STRLEN(text), and pntr_tcl's PNTR_TCL_PUTS, PNTR_TCL_PUTS_ERROR, PNTR_TCL_GETS and
+ * PNTR_TCL_REPLY. Memory goes through pntr's PNTR_MALLOC, PNTR_FREE and PNTR_MEMCPY.
+ *
  * Applications add their own commands to pntr_app_tcl()'s interpreter, usually in init().
  *
  * @code
@@ -183,9 +188,30 @@ PNTR_APP_API pntr_tcl* pntr_app_tcl(pntr_app* app);
 #ifndef PNTR_APP_TCL_IMPLEMENTATION_ONCE
 #define PNTR_APP_TCL_IMPLEMENTATION_ONCE
 
-#include <stdio.h> // fprintf(), snprintf()
-#include <stdlib.h> // strtol()
-#include <string.h> // strcmp(), strncmp(), memcpy()
+// The C standard library is only used through these, PNTR_APP_LOG, and pntr_tcl's own macros, so
+// defining them all replaces it.
+#ifndef PNTR_APP_TCL_STRCMP
+    #include <string.h> // strcmp()
+    #define PNTR_APP_TCL_STRCMP(a, b) strcmp((a), (b))
+#endif
+#ifndef PNTR_APP_TCL_STRNCMP
+    #include <string.h> // strncmp()
+    #define PNTR_APP_TCL_STRNCMP(a, b, size) strncmp((a), (b), (size))
+#endif
+#ifndef PNTR_APP_TCL_STRLEN
+    #include <string.h> // strlen()
+    #define PNTR_APP_TCL_STRLEN(text) strlen(text)
+#endif
+
+// Defined like pntr_tcl.h does, as its implementation comes after this.
+#ifndef PNTR_TCL_PUTS_ERROR
+    #ifdef PNTR_NO_STDIO
+        #define PNTR_TCL_PUTS_ERROR(tcl, text, length) ((void)(tcl), (void)(text), (void)(length))
+    #else
+        #include <stdio.h> // fwrite()
+        #define PNTR_TCL_PUTS_ERROR(tcl, text, length) ((void)(tcl), fwrite((text), 1, (length), stderr))
+    #endif
+#endif
 
 bool pntr_app_platform_events(pntr_app* app) {
     // Input is pushed by the commands, between frames.
@@ -212,9 +238,10 @@ bool pntr_app_platform_set_size(pntr_app* app, int width, int height) {
 }
 
 #ifndef PNTR_APP_LOG
+    #include <stdio.h> // fprintf(), fflush()
     #define PNTR_APP_LOG pntr_app_tcl_log
     /**
-     * Logs to stderr, keeping stdout for the script's output.
+     * Logs to stderr, keeping stdout for the script's output, which is flushed so that it comes first.
      */
     void pntr_app_tcl_log(pntr_app_log_type type, const char* message) {
         #ifdef NDEBUG
@@ -224,6 +251,7 @@ bool pntr_app_platform_set_size(pntr_app* app, int width, int height) {
         #else
             (void)type;
         #endif
+        fflush(stdout);
         fprintf(stderr, "%s\n", message);
     }
 #endif
@@ -259,7 +287,8 @@ pntr_sound* pntr_app_tcl_load_sound_from_memory(pntr_app* app, pntr_app_sound_ty
     if (sound == NULL) {
         return NULL;
     }
-    memset(sound, 0, sizeof(pntr_app_tcl_sound));
+    static const pntr_app_tcl_sound empty = {0};
+    *sound = empty;
     sound->volume = 1.0f;
     sound->platform = platform;
     sound->next = platform->sounds;
@@ -462,13 +491,16 @@ static bool _pntr_app_tcl_push_keys(pntr_app* app, const char* combo, bool down,
         }
 
         // Split on +, except for a lone "+".
-        const char* plus = strchr(start + 1, '+');
-        size_t length = (plus != NULL) ? (size_t)(plus - start) : strlen(start);
+        const char* end = start + 1;
+        while (*end != '\0' && *end != '+') {
+            end++;
+        }
+        size_t length = (size_t)(end - start);
         char name[32];
-        if (length == 0 || length >= sizeof(name)) {
+        if (length >= sizeof(name)) {
             return false;
         }
-        memcpy(name, start, length);
+        pntr_memory_copy(name, (void*)start, length);
         name[length] = '\0';
         keys[count] = pntr_app_key_from_name(name);
         if (keys[count] == PNTR_APP_KEY_INVALID) {
@@ -476,7 +508,7 @@ static bool _pntr_app_tcl_push_keys(pntr_app* app, const char* combo, bool down,
         }
         onlyModifiers = onlyModifiers && _pntr_app_tcl_is_modifier(keys[count]);
         count++;
-        start = (plus != NULL) ? plus + 1 : NULL;
+        start = (*end != '\0') ? end + 1 : NULL;
     }
     if (count == 0) {
         return false;
@@ -538,10 +570,10 @@ static TCL_Result _pntr_app_tcl_point(TCL* tcl, const char* argv[]) {
  */
 static TCL_Result _pntr_app_tcl_push_input(TCL* tcl, const char* device, const char* name, int gamepad, bool down) {
     pntr_app* app = _pntr_app_tcl_app(tcl);
-    if (strcmp(device, "key") == 0) {
+    if (PNTR_APP_TCL_STRCMP(device, "key") == 0) {
         return _pntr_app_tcl_push_keys(app, name, down, _PNTR_APP_TCL_KEYS_ALL) ? TCL_OK : TCL_Error(tcl, "unknown key \"%s\"", name);
     }
-    if (strcmp(device, "mouse") == 0) {
+    if (PNTR_APP_TCL_STRCMP(device, "mouse") == 0) {
         pntr_app_mouse_button button = pntr_app_mouse_button_from_name(name);
         if (button == PNTR_APP_MOUSE_BUTTON_UNKNOWN) {
             return TCL_Error(tcl, "unknown mouse button \"%s\", use left, right, middle, x1 or x2", name);
@@ -570,7 +602,7 @@ static TCL_Result _pntr_app_tcl_push_input(TCL* tcl, const char* device, const c
  * their own, they're released before it, like any other key.
  */
 static TCL_Result _pntr_app_tcl_release(TCL* tcl, const char* device, const char* name, int gamepad) {
-    if (strcmp(device, "key") == 0) {
+    if (PNTR_APP_TCL_STRCMP(device, "key") == 0) {
         pntr_app* app = _pntr_app_tcl_app(tcl);
         _pntr_app_tcl_push_keys(app, name, false, _PNTR_APP_TCL_KEYS_MAIN);
         _pntr_app_tcl_frames(tcl, 1);
@@ -643,7 +675,7 @@ static void _pntr_app_tcl_resized(pntr_tcl* tcl) {
  * Whether an error is from a typo or a missing argument, which won't start passing by waiting.
  */
 static bool _pntr_app_tcl_hopeless(const char* error) {
-    return strncmp(error, "invalid command name", 20) == 0 || strncmp(error, "wrong # args", 12) == 0;
+    return PNTR_APP_TCL_STRNCMP(error, "invalid command name", 20) == 0 || PNTR_APP_TCL_STRNCMP(error, "wrong # args", 12) == 0;
 }
 
 static TCL_Result _pntr_app_tcl_until(TCL* tcl, int argc, const char* argv[], void* userdata) {
@@ -662,7 +694,10 @@ static TCL_Result _pntr_app_tcl_until(TCL* tcl, int argc, const char* argv[], vo
         if (result == TCL_STOP) {
             return result;
         }
-        snprintf(last, sizeof(last), "%s", TCL_GetResult(tcl));
+        size_t length = PNTR_APP_TCL_STRLEN(TCL_GetResult(tcl));
+        length = (length < sizeof(last)) ? length : sizeof(last) - 1;
+        pntr_memory_copy(last, (void*)TCL_GetResult(tcl), length);
+        last[length] = '\0';
         int truth = 1;
         if (result == TCL_OK && (last[0] == '\0' || TCL_ParseBoolean(tcl, last, &truth) != TCL_OK || truth)) {
             return TCL_SetResult(tcl, "");
@@ -716,7 +751,7 @@ static TCL_Result _pntr_app_tcl_key_tap(TCL* tcl, int argc, const char* argv[], 
  */
 static TCL_Result _pntr_app_tcl_keydown(TCL* tcl, int argc, const char* argv[], void* userdata) {
     (void)userdata;
-    bool down = strcmp(argv[0], "keydown") == 0;
+    bool down = PNTR_APP_TCL_STRCMP(argv[0], "keydown") == 0;
     if (TCL_CheckArgs(tcl, argc, 1, 1, down ? "keydown key" : "keyup key") != TCL_OK) {
         return TCL_ERROR;
     }
@@ -746,7 +781,9 @@ static char _pntr_app_tcl_shifted(char c) {
 static bool _pntr_app_tcl_type_key(char c, char name[8]) {
     char shifted = _pntr_app_tcl_shifted(c);
     if (shifted != 0 || (c >= 'A' && c <= 'Z')) {
-        snprintf(name, 8, "shift+%c", (shifted != 0) ? shifted : c);
+        pntr_memory_copy(name, (void*)"shift+", 6);
+        name[6] = (shifted != 0) ? shifted : c;
+        name[7] = '\0';
         return true;
     }
     name[0] = c;
@@ -806,7 +843,7 @@ static TCL_Result _pntr_app_tcl_click(TCL* tcl, int argc, const char* argv[], vo
  */
 static TCL_Result _pntr_app_tcl_mousedown(TCL* tcl, int argc, const char* argv[], void* userdata) {
     (void)userdata;
-    bool down = strcmp(argv[0], "mousedown") == 0;
+    bool down = PNTR_APP_TCL_STRCMP(argv[0], "mousedown") == 0;
     if (TCL_CheckArgs(tcl, argc, 0, 1, down ? "mousedown ?button?" : "mouseup ?button?") != TCL_OK) {
         return TCL_ERROR;
     }
@@ -886,16 +923,17 @@ static TCL_Result _pntr_app_tcl_cursor(TCL* tcl, int argc, const char* argv[], v
  */
 static TCL_Result _pntr_app_tcl_gamepad(TCL* tcl, int argc, const char* argv[], void* userdata) {
     (void)userdata;
-    char usage[32];
-    snprintf(usage, sizeof(usage), "%s button ?index?", argv[0]);
+    if (argc < 2 || argc > 3) {
+        return TCL_Error(tcl, "wrong # args: should be \"%s button ?index?\"", argv[0]);
+    }
     int gamepad = 0;
-    if (TCL_CheckArgs(tcl, argc, 1, 2, usage) != TCL_OK || (argc > 2 && pntr_tcl_get_int(tcl, argv[2], &gamepad) != TCL_OK)) {
+    if ((argc > 2 && pntr_tcl_get_int(tcl, argv[2], &gamepad) != TCL_OK)) {
         return TCL_ERROR;
     }
-    if (strcmp(argv[0], "gamepad") == 0) {
+    if (PNTR_APP_TCL_STRCMP(argv[0], "gamepad") == 0) {
         return _pntr_app_tcl_tap(tcl, "gamepad", argv[1], gamepad);
     }
-    return _pntr_app_tcl_push_input(tcl, "gamepad", argv[1], gamepad, strcmp(argv[0], "gamepaddown") == 0);
+    return _pntr_app_tcl_push_input(tcl, "gamepad", argv[1], gamepad, PNTR_APP_TCL_STRCMP(argv[0], "gamepaddown") == 0);
 }
 
 /**
@@ -909,7 +947,7 @@ static TCL_Result _pntr_app_tcl_hold(TCL* tcl, int argc, const char* argv[], voi
         return TCL_ERROR;
     }
     const char* device = argv[1];
-    if (strcmp(device, "key") != 0 && strcmp(device, "mouse") != 0 && strcmp(device, "gamepad") != 0) {
+    if (PNTR_APP_TCL_STRCMP(device, "key") != 0 && PNTR_APP_TCL_STRCMP(device, "mouse") != 0 && PNTR_APP_TCL_STRCMP(device, "gamepad") != 0) {
         return TCL_Error(tcl, "can't hold \"%s\", use key, mouse or gamepad", device);
     }
     if (_pntr_app_tcl_count(tcl, argv[3], "frames", 1, &frames) != TCL_OK || (argc > 4 && pntr_tcl_get_int(tcl, argv[4], &gamepad) != TCL_OK)) {
@@ -995,7 +1033,7 @@ static TCL_Result _pntr_app_tcl_recordstart(TCL* tcl, int argc, const char* argv
     if (pntr_app_recording(app)) {
         return TCL_Error(tcl, "already recording");
     }
-    size_t length = strlen(argv[1]);
+    size_t length = PNTR_APP_TCL_STRLEN(argv[1]);
     const char* extension = argv[1] + ((length < 4) ? 0 : length - 4);
     if (length < 4 || extension[0] != '.' || (extension[1] | 0x20) != 'g' || (extension[2] | 0x20) != 'i' || (extension[3] | 0x20) != 'f') {
         return TCL_Error(tcl, "can't record to \"%s\", use a .gif", argv[1]);
@@ -1030,7 +1068,7 @@ static TCL_Result _pntr_app_tcl_reset(TCL* tcl, int argc, const char* argv[], vo
     if (argc != 1) {
         return TCL_WrongArgs(tcl, argv[0]);
     }
-    pntr_app_event_type type = (strcmp(argv[0], "reset") == 0) ? PNTR_APP_EVENTTYPE_RESET : PNTR_APP_EVENTTYPE_CHEAT_RESET;
+    pntr_app_event_type type = (PNTR_APP_TCL_STRCMP(argv[0], "reset") == 0) ? PNTR_APP_EVENTTYPE_RESET : PNTR_APP_EVENTTYPE_CHEAT_RESET;
     pntr_app_event event = _pntr_app_tcl_event_of(_pntr_app_tcl_app(tcl), type);
     pntr_app_process_event(event.app, &event);
     return TCL_OK;
@@ -1042,11 +1080,11 @@ static TCL_Result _pntr_app_tcl_cheat(TCL* tcl, int argc, const char* argv[], vo
     if (TCL_CheckArgs(tcl, argc, 1, 3, "cheat code ?index? ?on|off?") != TCL_OK || (argc > 2 && pntr_tcl_get_int(tcl, argv[2], &event.cheatIndex) != TCL_OK)) {
         return TCL_ERROR;
     }
-    if (argc > 3 && strcmp(argv[3], "on") != 0 && strcmp(argv[3], "off") != 0) {
+    if (argc > 3 && PNTR_APP_TCL_STRCMP(argv[3], "on") != 0 && PNTR_APP_TCL_STRCMP(argv[3], "off") != 0) {
         return TCL_Error(tcl, "use on or off, not \"%s\"", argv[3]);
     }
     event.cheat = argv[1];
-    event.cheatEnabled = argc < 4 || strcmp(argv[3], "on") == 0;
+    event.cheatEnabled = argc < 4 || PNTR_APP_TCL_STRCMP(argv[3], "on") == 0;
     pntr_app_process_event(event.app, &event);
     return TCL_OK;
 }
@@ -1092,7 +1130,7 @@ static TCL_Result _pntr_app_tcl_sounds(TCL* tcl, int argc, const char* argv[], v
     if (TCL_CheckArgs(tcl, argc, 0, 0, argv[0]) != TCL_OK) {
         return TCL_ERROR;
     }
-    if (strcmp(argv[0], "soundsplayed") == 0) {
+    if (PNTR_APP_TCL_STRCMP(argv[0], "soundsplayed") == 0) {
         return TCL_SetResultInt(tcl, _pntr_app_tcl_platform(tcl)->soundsPlayed);
     }
     int playing = 0;
@@ -1111,7 +1149,8 @@ bool pntr_app_platform_init(pntr_app* app) {
     if (platform == NULL) {
         return false;
     }
-    memset(platform, 0, sizeof(pntr_app_tcl_platform));
+    static const pntr_app_tcl_platform empty = {0};
+    *platform = empty;
 
     pntr_tcl* tcl = pntr_load_tcl(app->screen);
     if (tcl == NULL) {
@@ -1224,17 +1263,16 @@ void pntr_app_platform_close(pntr_app* app) {
  * Writes puts to stderr, so that stdout only has the replies.
  */
 static void _pntr_app_tcl_puts_stderr(TCL* tcl, const char* text, size_t length, void* userdata) {
-    (void)tcl;
     (void)userdata;
-    fwrite(text, 1, length, stderr);
+    PNTR_TCL_PUTS_ERROR(pntr_tcl_get(tcl), text, length);
 }
 
 /**
  * Whether an argument is a script, like "steps.tcl".
  */
 static bool _pntr_app_tcl_is_script(const char* argument) {
-    size_t length = strlen(argument);
-    return argument[0] != '-' && length > 4 && strcmp(argument + length - 4, ".tcl") == 0;
+    size_t length = PNTR_APP_TCL_STRLEN(argument);
+    return argument[0] != '-' && length > 4 && PNTR_APP_TCL_STRCMP(argument + length - 4, ".tcl") == 0;
 }
 
 /**
@@ -1245,34 +1283,32 @@ static bool _pntr_app_tcl_is_script(const char* argument) {
 int main(int argc, char* argv[]) {
     const char* fileName = NULL;
     bool update = false;
-    long limit = 1000000;
+    int limit = 1000000;
     int scriptArgc = 0;
     char** scriptArgv = argv + argc;
     for (int i = 1; i < argc; i++) {
         bool script = fileName == NULL && _pntr_app_tcl_is_script(argv[i]);
-        if (script || strcmp(argv[i], "--") == 0) {
+        if (script || PNTR_APP_TCL_STRCMP(argv[i], "--") == 0) {
             // The rest are the script's, so the application's arguments end here.
             int first = i + 1;
             if (script) {
                 fileName = argv[i];
-                first += (first < argc && strcmp(argv[first], "--") == 0) ? 1 : 0;
+                first += (first < argc && PNTR_APP_TCL_STRCMP(argv[first], "--") == 0) ? 1 : 0;
             }
             scriptArgc = argc - first;
             scriptArgv = argv + first;
             argv[i] = NULL;
             argc = i;
         }
-        else if (strncmp(argv[i], "--script=", 9) == 0) {
+        else if (PNTR_APP_TCL_STRNCMP(argv[i], "--script=", 9) == 0) {
             fileName = argv[i] + 9;
         }
-        else if (strcmp(argv[i], "--update") == 0) {
+        else if (PNTR_APP_TCL_STRCMP(argv[i], "--update") == 0) {
             update = true;
         }
-        else if (strncmp(argv[i], "--limit=", 8) == 0) {
-            char* end = NULL;
-            limit = strtol(argv[i] + 8, &end, 10);
-            if (limit < 0 || limit > 2147483647L || end == argv[i] + 8 || *end != '\0') {
-                fprintf(stderr, "--limit must be a number of commands, or 0 for no limit\n");
+        else if (PNTR_APP_TCL_STRNCMP(argv[i], "--limit=", 8) == 0) {
+            if (TCL_ParseInt(NULL, argv[i] + 8, &limit) != TCL_OK || limit < 0) {
+                pntr_app_log(PNTR_APP_LOG_ERROR, "--limit must be a number of commands, or 0 for no limit");
                 return 1;
             }
         }
@@ -1285,12 +1321,12 @@ int main(int argc, char* argv[]) {
 
     pntr_tcl* tcl = pntr_app_tcl(&app);
     tcl->update = update;
-    TCL_SetCommandLimit(tcl->tcl, (int)limit);
+    TCL_SetCommandLimit(tcl->tcl, limit);
 
     // argv0, argv and argc, like Tcl's tclsh.
     const char* name = (fileName != NULL) ? fileName : (argc > 0) ? argv[0] : "";
     if (!pntr_tcl_set_args(tcl, name, scriptArgc, (const char* const*)scriptArgv)) {
-        fprintf(stderr, "out of memory\n");
+        pntr_app_log(PNTR_APP_LOG_ERROR, "out of memory");
         pntr_app_close(&app);
         return 1;
     }
@@ -1301,8 +1337,7 @@ int main(int argc, char* argv[]) {
     if (fileName != NULL) {
         succeeded = pntr_tcl_eval_file(tcl, fileName);
         if (!succeeded) {
-            fflush(stdout);
-            fprintf(stderr, "%s\n", pntr_tcl_error(tcl));
+            pntr_app_log(PNTR_APP_LOG_ERROR, pntr_tcl_error(tcl));
         }
     }
     else {
