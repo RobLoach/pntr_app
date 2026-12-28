@@ -1161,6 +1161,25 @@ extern "C" {
 
 pntr_app PNTR_APP_MAIN(int argc, char* argv[]);
 
+/**
+ * Keeps the mouse position inside the screen. The last valid pixel is width - 1, so clamping to the
+ * width itself would let pntr_image_get_color() read off the edge of the screen.
+ */
+static void _pntr_app_clamp_mouse(pntr_app* app) {
+    if (app->mouseX < 0) {
+        app->mouseX = 0;
+    }
+    else if (app->mouseX > (float)(app->width - 1)) {
+        app->mouseX = (float)(app->width - 1);
+    }
+    if (app->mouseY < 0) {
+        app->mouseY = 0;
+    }
+    else if (app->mouseY > (float)(app->height - 1)) {
+        app->mouseY = (float)(app->height - 1);
+    }
+}
+
 #include "pntr_app_cli.h"
 #include "pntr_app_esp32.h"
 #include "pntr_app_tcl.h"
@@ -1692,20 +1711,7 @@ PNTR_APP_API void pntr_app_process_event(pntr_app* app, pntr_app_event* event) {
                 app->mouseChanged = true;
             }
 
-            // Clamp the mouse position. The last valid pixel is width - 1, so clamping to the
-            // width itself would let pntr_image_get_color() read off the edge of the screen.
-            if (app->mouseX < 0) {
-                app->mouseX = 0;
-            }
-            else if (app->mouseX > (float)(app->width - 1)) {
-                app->mouseX = (float)(app->width - 1);
-            }
-            if (app->mouseY < 0) {
-                app->mouseY = 0;
-            }
-            else if (app->mouseY > (float)(app->height - 1)) {
-                app->mouseY = (float)(app->height - 1);
-            }
+            _pntr_app_clamp_mouse(app);
             break;
         case PNTR_APP_EVENTTYPE_MOUSE_WHEEL:
             app->mouseWheel += event->mouseWheel;
@@ -1980,6 +1986,7 @@ PNTR_APP_API bool pntr_app_set_size(pntr_app* app, int width, int height) {
     pntr_unload_image(new_screen);
     app->width = app->screen->width;
     app->height = app->screen->height;
+    _pntr_app_clamp_mouse(app);
 
     return true;
 }
