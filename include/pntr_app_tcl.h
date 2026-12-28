@@ -96,8 +96,9 @@
  *
  * To use something other than the C standard library, define these before the implementation:
  * PNTR_APP_LOG(type, message), PNTR_APP_TCL_STRCMP(a, b), PNTR_APP_TCL_STRNCMP(a, b, size),
- * PNTR_APP_TCL_STRLEN(text), and pntr_tcl's PNTR_TCL_PUTS, PNTR_TCL_PUTS_ERROR, PNTR_TCL_GETS and
- * PNTR_TCL_REPLY. Memory goes through pntr's PNTR_MALLOC, PNTR_FREE and PNTR_MEMCPY.
+ * PNTR_APP_TCL_STRLEN(text), which defaults to PNTR_STRLEN when that's defined without PNTR_ENABLE_UTF8,
+ * and pntr_tcl's PNTR_TCL_PUTS, PNTR_TCL_PUTS_ERROR, PNTR_TCL_GETS and PNTR_TCL_REPLY. Memory goes
+ * through pntr's PNTR_MALLOC, PNTR_FREE and PNTR_MEMCPY.
  *
  * Applications add their own commands to pntr_app_tcl()'s interpreter, usually in init().
  *
@@ -199,8 +200,13 @@ PNTR_APP_API pntr_tcl* pntr_app_tcl(pntr_app* app);
     #define PNTR_APP_TCL_STRNCMP(a, b, size) strncmp((a), (b), (size))
 #endif
 #ifndef PNTR_APP_TCL_STRLEN
-    #include <string.h> // strlen()
-    #define PNTR_APP_TCL_STRLEN(text) strlen(text)
+    // In bytes, while pntr's counts characters with PNTR_ENABLE_UTF8.
+    #if defined(PNTR_STRLEN) && !defined(PNTR_ENABLE_UTF8)
+        #define PNTR_APP_TCL_STRLEN(text) PNTR_STRLEN(text)
+    #else
+        #include <string.h> // strlen()
+        #define PNTR_APP_TCL_STRLEN(text) strlen(text)
+    #endif
 #endif
 
 // Defined like pntr_tcl.h does, as its implementation comes after this.
