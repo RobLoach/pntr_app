@@ -675,6 +675,7 @@ static void _pntr_app_tcl_resized(pntr_tcl* tcl) {
     pntr_app* app = _pntr_app_tcl_app(tcl->tcl);
     app->width = app->screen->width;
     app->height = app->screen->height;
+    _pntr_app_clamp_mouse(app);
 }
 
 /**

@@ -197,9 +197,8 @@ static void Event(pntr_app* app, pntr_app_event* event) {
 
 static void Close(pntr_app* app) {
     if (pntr_app_userdata(app) != NULL) {
-        // exit leaves the script stopped, without any more commands to run.
+        // exit leaves the script stopped.
         ((pntr_app_tcl_platform*)app->platform)->stopped = false;
-        TCL_SetCommandLimit(pntr_app_tcl(app)->tcl, 1000000);
         const char* close[] = {"close"};
         Call(app, 1, close);
     }

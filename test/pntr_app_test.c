@@ -306,6 +306,14 @@ bool Init(pntr_app* app) {
         ASSERT(pntr_app_mouse_x(app) == (float)(pntr_app_width(app) - 1));
         ASSERT(pntr_app_mouse_y(app) == (float)(pntr_app_height(app) - 1));
 
+        // It stays inside a screen that shrinks.
+        int width = pntr_app_width(app);
+        int height = pntr_app_height(app);
+        ASSERT(pntr_app_set_size(app, 20, 10));
+        ASSERT(pntr_app_mouse_x(app) == 19.0f);
+        ASSERT(pntr_app_mouse_y(app) == 9.0f);
+        ASSERT(pntr_app_set_size(app, width, height));
+
         // Absolute positions are clamped the same way.
         pntr_app_pre_events(app);
         e.mouseX = -50.0f;

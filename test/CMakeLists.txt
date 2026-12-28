@@ -177,10 +177,10 @@ if(UNIX)
 
     # The mouse stays inside the screen after any command that resizes it.
     add_test(NAME pntr_app_tcl_test_stdin_resize
-        COMMAND sh -c "printf 'size 100 50\\nscale 2\\nmouse 150 80\\ncrop 0 0 10 10\\nmouse 50 50\\n' | $<TARGET_FILE:pntr_app_tcl_test>"
+        COMMAND sh -c "printf 'size 100 50\\nscale 2\\nmouse 150 80\\ncrop 0 0 10 10\\nmouse\\nmouse 50 50\\n' | $<TARGET_FILE:pntr_app_tcl_test>"
         WORKING_DIRECTORY ${scripts}
     )
-    set_tests_properties(pntr_app_tcl_test_stdin_resize PROPERTIES PASS_REGULAR_EXPRESSION "^100 50\n\n150 80\n\n9 9\n$")
+    set_tests_properties(pntr_app_tcl_test_stdin_resize PROPERTIES PASS_REGULAR_EXPRESSION "^100 50\n\n150 80\n\n9 9\n9 9\n$")
 
     # Each reply is one line, with newlines and backslashes escaped, and puts goes to stderr.
     add_test(NAME pntr_app_tcl_test_stdin_replies
@@ -215,6 +215,14 @@ if (TARGET pntr_app_tcl)
             WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
         )
         set_tests_properties(pntr_app_tcl_exit_update PROPERTIES PASS_REGULAR_EXPRESSION "^exit 4\n\nexit 4\n$")
+
+        # close has the same --limit as the rest of the script.
+        file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/close_limit.tcl "proc close {} {while {[incr i] < 1000} {}}\nframe\nexit\n")
+        add_test(NAME pntr_app_tcl_close_limit
+            COMMAND sh -c "$<TARGET_FILE:pntr_app_tcl> --limit=100 close_limit.tcl 2>&1; echo \"exit $?\"; $<TARGET_FILE:pntr_app_tcl> close_limit.tcl 2>&1; echo \"exit $?\""
+            WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+        )
+        set_tests_properties(pntr_app_tcl_close_limit PROPERTIES PASS_REGULAR_EXPRESSION "^close_limit.tcl:1: command count limit exceeded\nexit 1\nexit 0\n$")
 
         # An error in update stops the script too, even when it's caught, or it ran out of commands.
         file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/fail_update.tcl "proc update {} {nope}\ncatch {frame}\nputs reached\n")
