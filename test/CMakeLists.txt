@@ -155,6 +155,21 @@ if(UNIX)
     )
     set_tests_properties(pntr_app_tcl_test_stdin_unfinished PROPERTIES PASS_REGULAR_EXPRESSION "^2\nerror: stdin:2: missing close-brace\nexit 1\n$")
 
+    # An error is on its line in stdin, even in a procedure from an earlier command, or in the file it's in.
+    file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/stdin_source.tcl "proc sourced {} {\n    nope\n}\n")
+    add_test(NAME pntr_app_tcl_test_stdin_lines
+        COMMAND sh -c "printf 'proc f {} {\\n    oops\\n}\\nf\\nsource stdin_source.tcl\\nsourced\\n' | $<TARGET_FILE:pntr_app_tcl_test>"
+        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+    )
+    set_tests_properties(pntr_app_tcl_test_stdin_lines PROPERTIES PASS_REGULAR_EXPRESSION "^\nerror: stdin:2: invalid command name \"oops\"\n\nerror: stdin_source.tcl:2: invalid command name \"nope\"\n$")
+
+    # A line longer than the buffer is run whole, and counted as one line.
+    add_test(NAME pntr_app_tcl_test_stdin_long_line
+        COMMAND sh -c "printf 'string length %05000d\\nnope\\n' 0 | $<TARGET_FILE:pntr_app_tcl_test>"
+        WORKING_DIRECTORY ${scripts}
+    )
+    set_tests_properties(pntr_app_tcl_test_stdin_long_line PROPERTIES PASS_REGULAR_EXPRESSION "^5000\nerror: stdin:2: invalid command name \"nope\"\n$")
+
     # Each reply is one line, with newlines and backslashes escaped, and puts goes to stderr.
     add_test(NAME pntr_app_tcl_test_stdin_replies
         COMMAND sh -c "printf 'puts hello\\nset x \"a\\\\nb\\\\\\\\c\"\\nerror \"bad\\\\nthing\"\\n' | $<TARGET_FILE:pntr_app_tcl_test> 2>/dev/null"

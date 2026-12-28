@@ -1306,7 +1306,6 @@ static bool _pntr_app_tcl_run_stdin(TCL* tcl, pntr_app_tcl_platform* platform) {
         if (ended && length == 0) {
             break;
         }
-        lines++;
         size_t lineLength = ended ? 0 : strlen(line);
         if (length + lineLength + 1 > capacity) {
             capacity = (length + lineLength + 1) * 2;
@@ -1320,17 +1319,36 @@ static bool _pntr_app_tcl_run_stdin(TCL* tcl, pntr_app_tcl_platform* platform) {
         memcpy(command + length, line, lineLength);
         length += lineLength;
         command[length] = '\0';
+
+        // A line longer than the buffer comes in pieces, so it's only counted, and run, once it ends.
+        if (lineLength == sizeof(line) - 1 && line[lineLength - 1] != '\n') {
+            continue;
+        }
+        lines++;
         if (!ended && !pntr_tcl_is_complete(command)) {
             continue;
         }
 
-        if (TCL_Eval(tcl, command) == TCL_OK) {
+        // Each command is named by the line it starts on, so an error says where it is in stdin, even
+        // from a procedure defined by an earlier command. One in a sourced file says where it is in that.
+        char name[32];
+        snprintf(name, sizeof(name), "stdin:%d", start);
+        if (TCL_EvalNamed(tcl, command, name) == TCL_OK) {
             _pntr_app_tcl_reply(TCL_GetResult(tcl));
         }
         else if (!platform->stopped) {
             succeeded = false;
             int errorLine = TCL_GetErrorLine(tcl);
-            printf("error: stdin:%d: ", start + ((errorLine > 0) ? errorLine - 1 : 0));
+            const char* errorName = TCL_GetErrorName(tcl);
+            if (errorLine <= 0 || errorName[0] == '\0') {
+                printf("error: stdin:%d: ", start);
+            }
+            else if (strncmp(errorName, "stdin:", 6) == 0) {
+                printf("error: stdin:%ld: ", strtol(errorName + 6, NULL, 10) + errorLine - 1);
+            }
+            else {
+                printf("error: %s:%d: ", errorName, errorLine);
+            }
             _pntr_app_tcl_reply(TCL_GetResult(tcl));
         }
         fflush(stdout);
