@@ -275,7 +275,6 @@ typedef struct pntr_app_tcl_sound {
     bool playing; /** Whether it's playing. */
     bool loop; /** Whether it plays until it's stopped. */
     int frames; /** The frames left for a sound that isn't looping, as there's no audio to run out. */
-    float volume; /** The volume, from 0 to 1. */
 } pntr_app_tcl_sound;
 
 #ifndef PNTR_APP_LOAD_SOUND_FROM_MEMORY
@@ -297,7 +296,6 @@ pntr_sound* pntr_app_tcl_load_sound_from_memory(pntr_app* app, pntr_app_sound_ty
     }
     static const pntr_app_tcl_sound empty = {0};
     *sound = empty;
-    sound->volume = 1.0f;
     sound->platform = platform;
     sound->next = platform->sounds;
     platform->sounds = sound;
@@ -348,11 +346,9 @@ bool pntr_app_tcl_sound_playing(pntr_sound* sound) {
 }
 #endif
 
+// Nothing can hear the volume.
 #ifndef PNTR_APP_SET_VOLUME
-#define PNTR_APP_SET_VOLUME pntr_app_tcl_set_volume
-void pntr_app_tcl_set_volume(pntr_sound* sound, float volume) {
-    ((pntr_app_tcl_sound*)sound)->volume = volume;
-}
+    #define PNTR_APP_SET_VOLUME(sound, volume) ((void)(sound), (void)(volume))
 #endif
 
 /**
@@ -403,15 +399,6 @@ static pntr_app_tcl_platform* _pntr_app_tcl_platform(TCL* tcl) {
 }
 
 /**
- * Stops the script, which it can't catch, and which isn't a failure. Every command checks for it, as it
- * could be called from within one, like by an update() that evaluates some of the script.
- */
-static TCL_Result _pntr_app_tcl_stop(TCL* tcl) {
-    _pntr_app_tcl_platform(tcl)->stopped = true;
-    return TCL_Stop(tcl);
-}
-
-/**
  * A command that the platform adds.
  */
 typedef struct _pntr_app_tcl_command {
@@ -420,7 +407,8 @@ typedef struct _pntr_app_tcl_command {
 } _pntr_app_tcl_command;
 
 /**
- * Runs a command, given as the userdata, and stops the script if it was stopped while it ran.
+ * Runs a command, given as the userdata, and stops the script if exit was called while it ran, like by an
+ * update() that evaluates some of the script.
  */
 static TCL_Result _pntr_app_tcl_run(TCL* tcl, int argc, const char* argv[], void* userdata) {
     TCL_Result result = ((const _pntr_app_tcl_command*)userdata)->func(tcl, argc, argv, NULL);
@@ -741,8 +729,11 @@ static TCL_Result _pntr_app_tcl_exit(TCL* tcl, int argc, const char* argv[], voi
     if (code < 0 || code > 255) {
         return TCL_Error(tcl, "exit code must be from 0 to 255");
     }
-    _pntr_app_tcl_platform(tcl)->exitCode = code;
-    return _pntr_app_tcl_stop(tcl);
+    // Stopping isn't a failure, and the script can't catch it.
+    pntr_app_tcl_platform* platform = _pntr_app_tcl_platform(tcl);
+    platform->exitCode = code;
+    platform->stopped = true;
+    return TCL_Stop(tcl);
 }
 
 // Keyboard
@@ -971,60 +962,27 @@ static TCL_Result _pntr_app_tcl_hold(TCL* tcl, int argc, const char* argv[], voi
 // Events
 
 /**
- * Processes an event for a file, which is relative to the script.
- *
- * @return False if the file couldn't be saved or loaded.
+ * drop, save and load, with a file that's relative to the script.
  */
-static bool _pntr_app_tcl_file_event(TCL* tcl, pntr_app_event_type type, const char* file) {
-    char* path = pntr_tcl_path(pntr_tcl_get(tcl), file);
-    if (path == NULL) {
-        return false;
+static TCL_Result _pntr_app_tcl_file(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    (void)userdata;
+    if (argc != 2) {
+        return TCL_Error(tcl, "wrong # args: should be \"%s file\"", argv[0]);
     }
-
-    pntr_app_event event = _pntr_app_tcl_event_of(_pntr_app_tcl_app(tcl), type);
-    bool succeeded = true;
-    if (type == PNTR_APP_EVENTTYPE_FILE_DROPPED) {
+    char* path = pntr_tcl_path(pntr_tcl_get(tcl), argv[1]);
+    bool succeeded = path != NULL;
+    if (succeeded && PNTR_TCL_STRCMP(argv[0], "drop") == 0) {
+        pntr_app_event event = _pntr_app_tcl_event_of(_pntr_app_tcl_app(tcl), PNTR_APP_EVENTTYPE_FILE_DROPPED);
         event.fileDropped = path;
         pntr_app_process_event(event.app, &event);
     }
-    else {
+    else if (succeeded) {
+        bool save = PNTR_TCL_STRCMP(argv[0], "save") == 0;
+        pntr_app_event event = _pntr_app_tcl_event_of(_pntr_app_tcl_app(tcl), save ? PNTR_APP_EVENTTYPE_SAVE : PNTR_APP_EVENTTYPE_LOAD);
         succeeded = pntr_app_manual_save_load_data(event.app, &event, path);
     }
     pntr_unload_memory(path);
-    return succeeded;
-}
-
-static TCL_Result _pntr_app_tcl_drop(TCL* tcl, int argc, const char* argv[], void* userdata) {
-    (void)userdata;
-    if (TCL_CheckArgs(tcl, argc, 1, 1, "drop file") != TCL_OK) {
-        return TCL_ERROR;
-    }
-    if (!_pntr_app_tcl_file_event(tcl, PNTR_APP_EVENTTYPE_FILE_DROPPED, argv[1])) {
-        return TCL_Error(tcl, "couldn't drop \"%s\"", argv[1]);
-    }
-    return TCL_OK;
-}
-
-static TCL_Result _pntr_app_tcl_save(TCL* tcl, int argc, const char* argv[], void* userdata) {
-    (void)userdata;
-    if (TCL_CheckArgs(tcl, argc, 1, 1, "save file") != TCL_OK) {
-        return TCL_ERROR;
-    }
-    if (!_pntr_app_tcl_file_event(tcl, PNTR_APP_EVENTTYPE_SAVE, argv[1])) {
-        return TCL_Error(tcl, "couldn't save \"%s\"", argv[1]);
-    }
-    return TCL_OK;
-}
-
-static TCL_Result _pntr_app_tcl_load(TCL* tcl, int argc, const char* argv[], void* userdata) {
-    (void)userdata;
-    if (TCL_CheckArgs(tcl, argc, 1, 1, "load file") != TCL_OK) {
-        return TCL_ERROR;
-    }
-    if (!_pntr_app_tcl_file_event(tcl, PNTR_APP_EVENTTYPE_LOAD, argv[1])) {
-        return TCL_Error(tcl, "couldn't load \"%s\"", argv[1]);
-    }
-    return TCL_OK;
+    return succeeded ? TCL_OK : TCL_Error(tcl, "couldn't %s \"%s\"", argv[0], argv[1]);
 }
 
 /**
@@ -1201,9 +1159,9 @@ bool pntr_app_platform_init(pntr_app* app) {
         {"hold", _pntr_app_tcl_hold},
 
         // Events
-        {"drop", _pntr_app_tcl_drop},
-        {"save", _pntr_app_tcl_save},
-        {"load", _pntr_app_tcl_load},
+        {"drop", _pntr_app_tcl_file},
+        {"save", _pntr_app_tcl_file},
+        {"load", _pntr_app_tcl_file},
         {"reset", _pntr_app_tcl_reset},
         {"cheat", _pntr_app_tcl_cheat},
         {"cheatreset", _pntr_app_tcl_reset},
