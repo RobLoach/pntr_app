@@ -817,6 +817,33 @@ bool Init(pntr_app* app) {
         ASSERT(pntr_app_mouse_button_from_name(NULL) == PNTR_APP_MOUSE_BUTTON_UNKNOWN);
     }
 
+    // pntr_app_key_name(), pntr_app_gamepad_button_name(), and pntr_app_mouse_button_name()
+    {
+        ASSERT(strcmp(pntr_app_key_name(PNTR_APP_KEY_A), "a") == 0);
+        ASSERT(strcmp(pntr_app_key_name(PNTR_APP_KEY_BACKSLASH), "\\") == 0);
+        ASSERT(strcmp(pntr_app_key_name(PNTR_APP_KEY_SPACE), "space") == 0);
+        ASSERT(strcmp(pntr_app_key_name(PNTR_APP_KEY_ESCAPE), "escape") == 0);
+        ASSERT(strcmp(pntr_app_key_name(PNTR_APP_KEY_LEFT_CONTROL), "ctrl") == 0);
+        ASSERT(strcmp(pntr_app_key_name(PNTR_APP_KEY_F25), "f25") == 0);
+        ASSERT(strcmp(pntr_app_key_name(PNTR_APP_KEY_INVALID), "") == 0);
+        ASSERT(strcmp(pntr_app_key_name(PNTR_APP_KEY_KP_0), "") == 0);
+        ASSERT(strcmp(pntr_app_gamepad_button_name(PNTR_APP_GAMEPAD_BUTTON_LEFT_SHOULDER), "lb") == 0);
+        ASSERT(strcmp(pntr_app_gamepad_button_name(PNTR_APP_GAMEPAD_BUTTON_UNKNOWN), "") == 0);
+        ASSERT(strcmp(pntr_app_mouse_button_name(PNTR_APP_MOUSE_BUTTON_X1), "x1") == 0);
+        ASSERT(strcmp(pntr_app_mouse_button_name(PNTR_APP_MOUSE_BUTTON_UNKNOWN), "") == 0);
+
+        // Each name finds the same key.
+        int named = 0;
+        for (int key = PNTR_APP_KEY_FIRST; key <= PNTR_APP_KEY_MENU; key++) {
+            const char* name = pntr_app_key_name((pntr_app_key)key);
+            if (name[0] != '\0') {
+                ASSERT(pntr_app_key_from_name(name) == (pntr_app_key)key);
+                named++;
+            }
+        }
+        ASSERT(named == 26 + 10 + 11 + 25 + 24);
+    }
+
     // pntr_app_manual_save_load_data()
     {
         const char* saveFileName = "pntr_app_test.save";

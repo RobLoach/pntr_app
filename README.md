@@ -124,8 +124,11 @@ int pntr_app_mouse_wheel(pntr_app* app);
 int pntr_app_mouse_wheel_x(pntr_app* app);
 bool pntr_app_show_mouse(pntr_app* app, bool toggle);
 pntr_app_key pntr_app_key_from_name(const char* name);
+const char* pntr_app_key_name(pntr_app_key key);
 pntr_app_gamepad_button pntr_app_gamepad_button_from_name(const char* name);
+const char* pntr_app_gamepad_button_name(pntr_app_gamepad_button button);
 pntr_app_mouse_button pntr_app_mouse_button_from_name(const char* name);
+const char* pntr_app_mouse_button_name(pntr_app_mouse_button button);
 
 // Utility
 int pntr_app_random(pntr_app* app, int min, int max);
